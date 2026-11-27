@@ -1,0 +1,99 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+# Not the same as the guard above, which only sees a .git: this one also covers
+# a makepkg run by hand in an export, such as a source archive.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+pkgbase=hyprnux-qt-style
+# hyprnux-qt5-style is an option for Qt 5 apps: never on the ISO, never pulled
+# by hyprnux-desktop.
+pkgname=('hyprnux-qt-style' 'hyprnux-qt5-style')
+pkgver=0.1.0
+pkgrel=14
+pkgdesc="Hyprnux Qt widget style (Fusion base)"
+arch=('x86_64')
+url="https://hyprnux.org"
+license=('MIT')
+# Qt's headers and CMake files ship in qt6-base, qt6-declarative and qt5-base
+# on Arch; g++ and pkgconf come with base-devel and build the offscreen
+# loaders in check().
+makedepends=('cmake' 'gcc' 'pkgconf' 'qt6-base' 'qt6-declarative' 'qt5-base')
+# check() runs tools/write-kdeglobals.py, the reference of the KDE scheme.
+checkdepends=('python')
+source=()
+sha256sums=()
+
+# Built out of tree (`$srcdir/build`, `$srcdir/build-qt5`) so makepkg never
+# writes into the checkout. One tree per Qt major: the same sources, the Qt 5
+# one without the Qt Quick glass.
+build() {
+    cd "$startdir"
+    cmake -B "$srcdir/build" -S . \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_BUILD_TYPE=None
+    cmake --build "$srcdir/build"
+    cmake -B "$srcdir/build-qt5" -S . \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_BUILD_TYPE=None \
+        -DHYPRNUX_QT_MAJOR=5 \
+        -DHYPRNUX_QT_STYLE_INSTALL_DIR=lib/qt/plugins/styles
+    cmake --build "$srcdir/build-qt5"
+}
+
+# Loads each freshly built plugin in an offscreen Qt application of its own
+# major and checks that QStyleFactory lists "hyprnux" and can create it, then
+# its behaviour; on Qt 6 down to the Kirigami scheme against the Python
+# reference of the KDE scheme, on Qt 5 the mode read from the values file.
+check() {
+    cd "$startdir"
+    mkdir -p "$srcdir/check/plugins/styles"
+    ln -sf "$srcdir/build/hyprnux.so" "$srcdir/check/plugins/styles/hyprnux.so"
+    g++ -std=c++17 -fPIC -DHX_HAVE_QUICK=1 tests/check-style.cpp -o "$srcdir/check/check-style" \
+        $(pkg-config --cflags --libs Qt6Widgets Qt6Quick Qt6QuickWidgets)
+    QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$srcdir/check/plugins" \
+        "$srcdir/check/check-style" tools/write-kdeglobals.py src/defaults.json
+
+    mkdir -p "$srcdir/check-qt5/plugins/styles"
+    ln -sf "$srcdir/build-qt5/hyprnux.so" "$srcdir/check-qt5/plugins/styles/hyprnux.so"
+    g++ -std=c++17 -fPIC tests/check-style.cpp -o "$srcdir/check-qt5/check-style" \
+        $(pkg-config --cflags --libs Qt5Widgets)
+    QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$srcdir/check-qt5/plugins" \
+        "$srcdir/check-qt5/check-style" tools/write-kdeglobals.py src/defaults.json
+}
+
+package_hyprnux-qt-style() {
+    pkgdesc="Hyprnux Qt 6 widget style (Fusion base)"
+    # Fusion (in qt6-base) is the base; the style wraps Breeze's QStyle only if the user installs it.
+    # qt6-declarative: Qt Quick content (QQuickWidget scenes, Kirigami popups) gets glass.
+    depends=('qt6-base' 'qt6-declarative')
+    install -Dm644 "$startdir/../../LICENSE-MIT" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    cd "$startdir"
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
+
+package_hyprnux-qt5-style() {
+    pkgdesc="Hyprnux widget style for Qt 5 apps (Fusion base, widgets only)"
+    # Fusion is in qt5-base; no Qt Quick glass, so no qt5-declarative.
+    depends=('qt5-base')
+    install -Dm644 "$startdir/../../LICENSE-MIT" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    cd "$startdir"
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build-qt5"
+}

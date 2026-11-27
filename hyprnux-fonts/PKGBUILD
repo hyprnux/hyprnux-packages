@@ -1,0 +1,59 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+pkgname=hyprnux-fonts
+pkgver=0.1.0
+pkgrel=9
+pkgdesc="DM Sans, vendored for Hyprnux's desktop-wide font (every weight with its italic), and the font rules that make DM Sans and JetBrains Mono the sans-serif and monospace families"
+arch=('any')
+url="https://hyprnux.org"
+license=('OFL-1.1')
+# ttf-jetbrains-mono: the monospace rule names its family first, so the
+# generic family would fall through to Noto if it were missing.
+depends=('fontconfig' 'ttf-jetbrains-mono')
+source=()
+sha256sums=()
+
+check() {
+    "$startdir/tests/test_dm_sans_faces.sh"
+    "$startdir/tests/test_generic_families.sh"
+}
+
+# JetBrains Mono is not ours to ship: it comes from Arch's own
+# ttf-jetbrains-mono. DM Sans isn't in any Arch repo (google/fonts ships it
+# variable-only), so it travels with us, straight from the faces hyprnux-ui
+# vendors and embeds (hyprnux-ui/src/fonts.rs): the nine weights at 14pt and
+# their italics, so every toolkit draws the same file.
+package() {
+    local fonts_dir="$startdir/../hyprnux-ui/assets/fonts" face
+    local faces=(Thin ExtraLight Light Regular Medium SemiBold Bold ExtraBold Black
+        ThinItalic ExtraLightItalic LightItalic Italic MediumItalic SemiBoldItalic
+        BoldItalic ExtraBoldItalic BlackItalic)
+
+    for face in "${faces[@]}"; do
+        install -Dm644 "$fonts_dir/DMSans-$face.ttf" "$pkgdir/usr/share/fonts/hyprnux/DMSans-$face.ttf"
+    done
+    # These eighteen faces are the only DM Sans, whatever else is installed.
+    local rule=60-hyprnux-dm-sans.conf
+    install -Dm644 "$startdir/fontconfig/$rule" "$pkgdir/usr/share/fontconfig/conf.avail/$rule"
+    install -d "$pkgdir/usr/share/fontconfig/conf.default"
+    ln -s "../conf.avail/$rule" "$pkgdir/usr/share/fontconfig/conf.default/$rule"
+    # sans-serif is DM Sans and monospace JetBrains Mono, ahead of the Noto
+    # first picks of fontconfig's 60-latin.conf (which stay the fallback).
+    rule=55-hyprnux-generic-families.conf
+    install -Dm644 "$startdir/fontconfig/$rule" "$pkgdir/usr/share/fontconfig/conf.avail/$rule"
+    ln -s "../conf.avail/$rule" "$pkgdir/usr/share/fontconfig/conf.default/$rule"
+    install -Dm644 "$fonts_dir/OFL-DMSans.txt" "$pkgdir/usr/share/licenses/$pkgname/OFL-DMSans.txt"
+}

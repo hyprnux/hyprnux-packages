@@ -1,0 +1,71 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: README.md -- documentation, never installed
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+# Not the same as the guard above, which only sees a .git: this one also covers
+# a makepkg run by hand in an export, such as a source archive.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+pkgname=hyprnux-gtk-theme
+pkgver=1.0.0
+pkgrel=2
+pkgdesc="Hyprnux GTK 3 and GTK 4 themes (adw-gtk3 plus the Hyprnux glass layer)"
+arch=('any')
+url="https://hyprnux.org"
+# Our code is MIT; upstream/ is adw-gtk3 (LGPL), whose license text is installed
+# under /usr/share/licenses/hyprnux-gtk-theme.
+license=('MIT' 'LGPL-2.1-or-later')
+# A theme needs no runtime library: GTK loads the CSS, and libadwaita apps pick
+# up the libadwaita layer from gtk-4.0. Like adw-gtk-theme, no depends.
+depends=()
+# dart-sass compiles the SCSS (`sass`); the meson build runs tools/*.py.
+makedepends=('meson' 'dart-sass' 'python')
+source=()
+sha256sums=()
+
+# Built out of tree (`$srcdir/build`) so makepkg never writes into the checkout.
+build() {
+    arch-meson "$startdir" "$srcdir/build"
+    meson compile -C "$srcdir/build"
+}
+
+check() {
+    meson test -C "$srcdir/build" --print-errorlogs
+
+    # Stage the install once and assert the files the themes are useless without.
+    meson install -C "$srcdir/build" --destdir "$srcdir/check-root" >/dev/null
+    local theme f
+    for theme in Hyprnux Hyprnux-dark; do
+        for f in index.theme gtk-3.0/gtk.css gtk-4.0/gtk.css gtk-4.0/hyprnux-layer.css; do
+            [[ -s "$srcdir/check-root/usr/share/themes/$theme/$f" ]] || {
+                echo "missing or empty: $theme/$f" >&2
+                return 1
+            }
+        done
+    done
+    # GIMP's system folder: our gimprc and a live link for every other file GIMP ships.
+    python "$startdir/tools/check-gimp-sysconf.py" "$srcdir/check-root/usr/share/hyprnux/gimp/3.0"
+}
+
+package() {
+    meson install -C "$srcdir/build" --destdir "$pkgdir"
+    # Which files the two licenses cover (the LGPL text itself is installed by meson).
+    install -Dm644 "$startdir/LICENSE-NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}

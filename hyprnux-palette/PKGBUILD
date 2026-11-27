@@ -1,0 +1,66 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+# Not the same as the guard above, which only sees a .git: this one also covers
+# a makepkg run by hand in an export, such as a source archive.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+pkgname=hyprnux-palette
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Material You color palette generator for Hyprnux (wallpaper or accent seed -> palette.json)"
+arch=('x86_64')
+url="https://hyprnux.org"
+# MIT for hyprnux-palette itself; the vendored material-colors crate
+# (vendor/material-colors-0.4.2) is MIT OR Apache-2.0.
+license=('MIT' 'Apache-2.0')
+makedepends=('cargo' 'rust')
+source=()
+sha256sums=()
+
+# Built out of tree (`$srcdir/target`) against the committed Cargo.lock, so
+# makepkg neither rewrites the lockfile nor clobbers a developer's own
+# `target/` in the checkout. prepare() fetches the crates it names, with the
+# network; build() and check() run offline from them (`--frozen`).
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
+}
+
+check() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo test --release --frozen
+}
+
+package() {
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$startdir/../../LICENSE-MIT" "$startdir/../../LICENSE-APACHE"
+    cd "$startdir"
+
+    install -Dm755 "$srcdir/target/release/hyprnux-palette" "$pkgdir/usr/bin/hyprnux-palette"
+    install -Dm644 vendor/material-colors-0.4.2/LICENSE-MIT \
+        "$pkgdir/usr/share/licenses/$pkgname/material-colors-LICENSE-MIT"
+    install -Dm644 vendor/material-colors-0.4.2/LICENSE-APACHE \
+        "$pkgdir/usr/share/licenses/$pkgname/material-colors-LICENSE-APACHE"
+}
