@@ -1,0 +1,79 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+# Not the same as the guard above, which only sees a .git: this one also covers
+# a makepkg run by hand in an export, such as a source archive.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+pkgname=hyprnux-desktop-sync
+pkgver=1.0.0
+pkgrel=2
+pkgdesc="Pure generator for Hyprnux's desktop-wide font + dark/light sync (GTK/Qt/Hyprland/X11)"
+arch=('x86_64')
+url="https://hyprnux.org"
+# A library other programs build on, docs/licensing.md: either, as you choose.
+license=('MIT' 'Apache-2.0')
+# Everything it names in the settings it writes must be installed: the
+# Hyprnux/Hyprnux-dark GTK themes and the hyprnux Qt style (ops.rs),
+# the Hatter icons (desktop.rs), the DM Sans and JetBrains Mono families
+# (fonts.rs:15-16), and hyprnux-configs, whose foot defaults
+# (/usr/share/hyprnux/foot/hyprnux.ini) its include line names (terminal.rs).
+# The Hyprnux cursors (desktop.rs) are optional, so another cursor theme can
+# be the only one installed; hyprnux-desktop pulls them in. Papirus, the
+# icon theme before Hatter, stays optional so pacman -Qdt keeps it.
+# xorg-xrdb is the tool the shell runs for its xrdb op, the X11 apps' Xft.dpi
+# (ops.rs).
+depends=('hyprnux-gtk-theme' 'hyprnux-qt-style'
+         'hatter-icon-theme' 'hyprnux-fonts' 'ttf-jetbrains-mono'
+         'hyprnux-configs' 'xorg-xrdb')
+optdepends=(
+    'hyprnux-cursors: the default cursor it sets'
+    'dconf: GTK settings for GNOME apps'
+    'papirus-icon-theme: Papirus icons, Papirus-Dark in dark mode (desktop.rs)'
+)
+makedepends=('cargo' 'rust')
+source=()
+sha256sums=()
+
+# Built out of tree (`$srcdir/target`) against the committed Cargo.lock, so
+# makepkg neither rewrites the lockfile nor clobbers a developer's own
+# `target/` in the checkout. prepare() fetches the crates it names, with the
+# network; build() and check() run offline from them (`--frozen`).
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
+}
+
+check() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo test --release --frozen
+}
+
+package() {
+    cd "$startdir"
+
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-MIT LICENSE-APACHE
+    install -Dm755 "$srcdir/target/release/hyprnux-desktop-sync" "$pkgdir/usr/bin/hyprnux-desktop-sync"
+}

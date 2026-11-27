@@ -1,0 +1,74 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: README.md -- documentation, never installed
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+# Not the same as the guard above, which only sees a .git: this one also covers
+# a makepkg run by hand in an export, such as a source archive.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+pkgname=xdg-desktop-portal-hyprnux
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="xdg-desktop-portal Settings backend publishing Hyprnux's color scheme, accent, contrast and reduced-motion"
+arch=('x86_64')
+url="https://hyprnux.org"
+license=('GPL-3.0-or-later')
+# xdg-desktop-portal-gtk stays: it serves every other portal interface and
+# the Settings keys we do not publish (fonts, cursor, ...).
+depends=('xdg-desktop-portal' 'xdg-desktop-portal-gtk')
+makedepends=('cargo' 'rust')
+checkdepends=('dbus')
+source=()
+sha256sums=()
+
+# Built out of tree (`$srcdir/target`) against the committed Cargo.lock, like
+# the other Hyprnux crates. prepare() fetches the crates it names, with the
+# network; build() and check() run offline from them (`--frozen`).
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
+}
+
+# Includes the private-bus integration test (needs dbus-daemon).
+check() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo test --release --frozen
+}
+
+package() {
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    cd "$startdir"
+
+    # libexec-style path, like xdg-desktop-portal-gtk: a portal backend is
+    # started by D-Bus/systemd, never by a user.
+    install -Dm755 "$srcdir/target/release/xdg-desktop-portal-hyprnux" \
+        "$pkgdir/usr/lib/xdg-desktop-portal-hyprnux"
+    install -Dm644 data/hyprnux.portal \
+        "$pkgdir/usr/share/xdg-desktop-portal/portals/hyprnux.portal"
+    install -Dm644 data/org.freedesktop.impl.portal.desktop.hyprnux.service \
+        "$pkgdir/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.hyprnux.service"
+    install -Dm644 data/xdg-desktop-portal-hyprnux.service \
+        "$pkgdir/usr/lib/systemd/user/xdg-desktop-portal-hyprnux.service"
+}
