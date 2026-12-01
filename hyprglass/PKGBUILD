@@ -19,7 +19,9 @@ unset _d
 #   git -C <clone> archive HEAD hyprglass | tar -x -C <folder>
 #   cd <folder>/hyprglass && makepkg
 # The plugin is built against Hyprland's own headers: the distribution
-# rebuilds it with every Hyprland update (the line below).
+# rebuilds it with every Hyprland update (the line below). The build record
+# follows the whole Hyprland stack on its own, from the package; the line is
+# still read by other tools.
 # hyprnux-rebuild-with: hyprland aquamarine
 pkgname=hyprglass
 pkgver=1.2.0
@@ -62,6 +64,21 @@ check() {
 package() {
     cd "$srcdir/hyprglass"
     install -Dm755 hyprglass.so "$pkgdir/usr/lib/hyprglass/hyprglass.so"
+    # A Hyprland plugin loads only into the Hyprland, and with the libraries, it was built with: the
+    # package names them, read here from this build, never typed. `hyprland>=0.57` in depends stays
+    # the floor; this adds the exact version of the installed Hyprland and the soname of each
+    # Hyprland library the plugin links (makepkg writes `libX.so` as `libX.so=N-64`). A command
+    # that fails fails the build.
+    local _hl _lib _needed
+    _hl=$(LC_ALL=C pacman -Q hyprland) || return 1
+    [[ $_hl == 'hyprland '* ]] || { printf '==> ERROR: %s\n' "pacman -Q hyprland printed '$_hl'" >&2; return 1; }
+    depends+=("hyprland=${_hl#hyprland }")
+    _needed=$(LC_ALL=C readelf -d "$pkgdir/usr/lib/hyprglass/hyprglass.so") || return 1
+    while IFS= read -r _lib; do
+        case $_lib in
+            libhypr*.so.*|libaquamarine.so.*) depends+=("${_lib%%.so*}.so") ;;
+        esac
+    done < <(sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p' <<<"$_needed")
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 protocols/hyprglass-item-v1.xml "$pkgdir/usr/share/hyprglass/hyprglass-item-v1.xml"
     # Alone in its drop-in: an error earlier in a file would unload the
