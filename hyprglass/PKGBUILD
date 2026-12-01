@@ -53,6 +53,7 @@ build() {
     # LDFLAGS restates the Makefile's own (-shared, no executable stack) and adds -z now: Hyprland
     # opens a plugin lazily, so one bound at load fails to open, instead of killing Hyprland at the
     # first call of a function it needs and no longer finds.
+    # Once hyprglass's own Makefile links with -z now, this LDFLAGS goes.
     make CXX=g++ HYPRGLASS_VERSION="$pkgver" LDFLAGS="-shared -Wl,-z,noexecstack -Wl,-z,now"
 }
 
