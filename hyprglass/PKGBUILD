@@ -50,7 +50,10 @@ build() {
     cd "$srcdir/hyprglass"
     # The version `hyprctl plugin list` shows (read by its Makefile): given
     # here, never guessed by `git describe` in makepkg's clone.
-    make CXX=g++ HYPRGLASS_VERSION="$pkgver"
+    # LDFLAGS restates the Makefile's own (-shared, no executable stack) and adds -z now: Hyprland
+    # opens a plugin lazily, so one bound at load fails to open, instead of killing Hyprland at the
+    # first call of a function it needs and no longer finds.
+    make CXX=g++ HYPRGLASS_VERSION="$pkgver" LDFLAGS="-shared -Wl,-z,noexecstack -Wl,-z,now"
 }
 
 check() {
@@ -59,6 +62,9 @@ check() {
     for sym in pluginInit pluginExit pluginAPIVersion; do
         nm -D --defined-only hyprglass.so | grep -qw "$sym" || { echo "hyprglass.so does not export $sym" >&2; return 1; }
     done
+    # Hyprland opens a plugin lazily: only a plugin bound at load (-z now) fails to open, instead of
+    # killing Hyprland at its first call, when a function it needs is gone.
+    LC_ALL=C readelf -d hyprglass.so | grep -Eq '\((FLAGS|FLAGS_1)\).*NOW' || { echo "hyprglass.so is not linked with -z now" >&2; return 1; }
 }
 
 package() {
