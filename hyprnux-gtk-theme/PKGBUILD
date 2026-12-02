@@ -1,6 +1,9 @@
 # Maintainer: Hyprnux Team
 # hyprnux-key-ignore: README.md -- documentation, never installed
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -18,6 +21,7 @@ unset _d
 # BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
 # Not the same as the guard above, which only sees a .git: this one also covers
 # a makepkg run by hand in an export, such as a source archive.
+# Hyprnux's packaging tooling sets BUILDDIR outside this folder.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
     printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
     exit 1

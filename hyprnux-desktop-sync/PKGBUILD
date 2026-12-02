@@ -1,5 +1,8 @@
 # Maintainer: Hyprnux Team
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -17,6 +20,7 @@ unset _d
 # BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
 # Not the same as the guard above, which only sees a .git: this one also covers
 # a makepkg run by hand in an export, such as a source archive.
+# Hyprnux's packaging tooling sets BUILDDIR outside this folder.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
     printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
     exit 1
@@ -28,12 +32,12 @@ pkgrel=2
 pkgdesc="Pure generator for Hyprnux's desktop-wide font + dark/light sync (GTK/Qt/Hyprland/X11)"
 arch=('x86_64')
 url="https://hyprnux.org"
-# A library other programs build on, docs/licensing.md: either, as you choose.
+# A library other programs build on: MIT or Apache-2.0, as you choose.
 license=('MIT' 'Apache-2.0')
 # Everything it names in the settings it writes must be installed: the
 # Hyprnux/Hyprnux-dark GTK themes and the hyprnux Qt style (ops.rs),
 # the Hatter icons (desktop.rs), the DM Sans and JetBrains Mono families
-# (fonts.rs:15-16), and hyprnux-configs, whose foot defaults
+# (fonts.rs), and hyprnux-configs, whose foot defaults
 # (/usr/share/hyprnux/foot/hyprnux.ini) its include line names (terminal.rs).
 # The Hyprnux cursors (desktop.rs) are optional, so another cursor theme can
 # be the only one installed; hyprnux-desktop pulls them in. Papirus, the

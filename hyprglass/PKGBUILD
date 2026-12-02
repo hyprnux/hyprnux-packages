@@ -1,5 +1,8 @@
 # Maintainer: Hyprnux Team
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -22,6 +25,7 @@ unset _d
 # rebuilds it with every Hyprland update (the line below). The build record
 # follows the whole Hyprland stack on its own, from the package; the line is
 # still read by other tools.
+# It lists the packages whose update makes Hyprnux's tooling rebuild this one.
 # hyprnux-rebuild-with: hyprland aquamarine
 pkgname=hyprglass
 pkgver=1.2.0
