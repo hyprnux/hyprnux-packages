@@ -1,5 +1,8 @@
 # Maintainer: Hyprnux Team
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -43,6 +46,8 @@ check() {
 }
 
 package() {
+    # Two folders up is the top of the build tree, where the packaging tooling
+    # lays the license files of hyprnux-toolkit, the repository of the code.
     install -Dm644 "$startdir/../../LICENSE-MIT" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     local t
     install -dm755 "$pkgdir/usr/share/icons"

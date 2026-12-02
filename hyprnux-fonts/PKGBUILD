@@ -1,5 +1,8 @@
 # Maintainer: Hyprnux Team
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -35,7 +38,9 @@ check() {
 # ttf-jetbrains-mono. DM Sans isn't in any Arch repo (google/fonts ships it
 # variable-only), so it travels with us, straight from the faces hyprnux-ui
 # vendors and embeds (hyprnux-ui/src/fonts.rs): the nine weights at 14pt and
-# their italics, so every toolkit draws the same file.
+# their italics, so every toolkit draws the same file. hyprnux-ui is a folder
+# of the hyprnux-toolkit repository; the build tree holds it beside this
+# folder, and a clone of this repository alone does not.
 package() {
     local fonts_dir="$startdir/../hyprnux-ui/assets/fonts" face
     local faces=(Thin ExtraLight Light Regular Medium SemiBold Bold ExtraBold Black

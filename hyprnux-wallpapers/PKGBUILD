@@ -1,5 +1,8 @@
 # Maintainer: Hyprnux Team
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -15,12 +18,15 @@ unset _d
 
 # This folder's src/ holds the sources, and makepkg run here with the default
 # BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+# Hyprnux's packaging tooling sets BUILDDIR outside this folder.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
     printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
     exit 1
 fi
 
 # The default wallpaper of the desktop, the lock screen and the login screen.
+# The files and folders named here are those of the hyprnux-wallpapers
+# repository, which a build expects in this folder.
 # collections/hyprnux/ holds the JPEG pictures and the index, which install
 # with the five HEIF files as /usr/share/backgrounds/hyprnux/; another
 # collection would go beside it as
@@ -35,7 +41,7 @@ fi
 # Hyprnux. A calendar wallpaper that follows the season, the time of
 # day and two holidays, hyprnux-temple-forest, with its thumbnail, was
 # generated with Google's generative AI; hyprnux-wallpaper-pack made it from
-# pictures kept outside this repository, whose sha256 are in
+# pictures kept outside the hyprnux-wallpapers repository, whose sha256 are in
 # sources/hyprnux-temple-forest/. The shell's wallpaper helper reads its
 # schedule; outside the shell the temple stays on one picture. The shell
 # depends on this package, never the other way: the pictures need nothing

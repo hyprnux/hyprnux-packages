@@ -1,5 +1,8 @@
 # Maintainer: Hyprnux Team
 
+# This recipe is built by Hyprnux's packaging tooling from an exported folder
+# (not part of this repository); the guard below names its two commands.
+
 # Built from an export of one commit (scripts/build-package.sh, or
 # hyprnux-repo release), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
@@ -17,6 +20,7 @@ unset _d
 # BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
 # Not the same as the guard above, which only sees a .git: this one also covers
 # a makepkg run by hand in an export, such as a source archive.
+# Hyprnux's packaging tooling sets BUILDDIR outside this folder.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
     printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
     exit 1
@@ -84,6 +88,8 @@ package_hyprnux-qt-style() {
     # Fusion (in qt6-base) is the base; the style wraps Breeze's QStyle only if the user installs it.
     # qt6-declarative: Qt Quick content (QQuickWidget scenes, Kirigami popups) gets glass.
     depends=('qt6-base' 'qt6-declarative')
+    # Two folders up is the top of the build tree, where the packaging tooling
+    # lays the license files of hyprnux-toolkit, the repository of the code.
     install -Dm644 "$startdir/../../LICENSE-MIT" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     cd "$startdir"
     DESTDIR="$pkgdir" cmake --install "$srcdir/build"
@@ -93,6 +99,7 @@ package_hyprnux-qt5-style() {
     pkgdesc="Hyprnux widget style for Qt 5 apps (Fusion base, widgets only)"
     # Fusion is in qt5-base; no Qt Quick glass, so no qt5-declarative.
     depends=('qt5-base')
+    # The same license file, found the same way.
     install -Dm644 "$startdir/../../LICENSE-MIT" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     cd "$startdir"
     DESTDIR="$pkgdir" cmake --install "$srcdir/build-qt5"
