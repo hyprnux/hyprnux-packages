@@ -1,8 +1,19 @@
 # Hyprnux packages
 
 The recipes of the Hyprnux packages for Arch Linux. Each folder is named after
-its package and holds its `PKGBUILD` and the files that install with it. The
-code of a package is in its own repository; this one says how it is packaged.
+its package and holds its `PKGBUILD`, and nothing else: the code of a package
+is in another repository.
+
+- `hyprglass`: [hyprnux/hyprglass](https://github.com/hyprnux/hyprglass). The
+  recipe fetches the tag of its `pkgver` itself.
+- `hyprnux-wallpapers`:
+  [hyprnux/hyprnux-wallpapers](https://github.com/hyprnux/hyprnux-wallpapers),
+  at the tag of the recipe's `pkgver`.
+- `hyprnux-cursors`, `hyprnux-desktop-sync`, `hyprnux-fonts`,
+  `hyprnux-gtk-theme`, `hyprnux-palette`, `hyprnux-qt-style` and
+  `xdg-desktop-portal-hyprnux`:
+  [hyprnux/hyprnux-toolkit](https://github.com/hyprnux/hyprnux-toolkit), each
+  in the folder of its name.
 
 ## Build a package
 
@@ -21,14 +32,24 @@ BUILDDIR=~/.cache/makepkg makepkg
 
 `BUILDDIR` keeps makepkg's work out of the folder, which some recipes require.
 
-Some recipes install files of their code's repository and expect them in the
-same folder, `hyprnux-wallpapers` for one. Export the tag of the recipe's
-`pkgver` from that repository into the folder before running makepkg:
+`hyprglass` builds this way as it is: its recipe fetches its code.
+
+`hyprnux-wallpapers` installs files of its code's repository and expects them
+in the same folder. Export the tag of the recipe's `pkgver` from that
+repository into the folder before running makepkg:
 
 ```bash
 git clone https://github.com/hyprnux/hyprnux-wallpapers
 git -C hyprnux-wallpapers archive v<pkgver> | tar -x -C build/hyprnux-wallpapers
 ```
+
+The seven recipes whose code is in `hyprnux-toolkit` do not build this way.
+Each expects its recipe and its code merged in one folder,
+`packages/<package>/`, beside the other folders of the toolkit (a recipe
+reaches a crate it builds with as `../<crate>`), and the toolkit's `LICENSE-*`
+files two folders above the recipe. These packages are built by Hyprnux's
+packaging tooling from an exported folder (not part of this repository); that
+tooling lays the tree out.
 
 ## Add the Hyprnux repository
 
