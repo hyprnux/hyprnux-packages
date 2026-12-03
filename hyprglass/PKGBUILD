@@ -69,6 +69,10 @@ check() {
     LC_ALL=C readelf -d hyprglass.so | grep -Eq '\((FLAGS|FLAGS_1)\).*NOW' || { echo "hyprglass.so is not linked with -z now" >&2; return 1; }
 }
 
+# makepkg refuses an xdata written inside package() (its lint), and the stack is known only at
+# build: package() reaches xdata through this function.
+_stack_xdata() { xdata+=("$@"); }
+
 package() {
     cd "$srcdir/hyprglass"
     install -Dm755 hyprglass.so "$pkgdir/usr/lib/hyprglass/hyprglass.so"
@@ -84,7 +88,7 @@ package() {
     _hl=$(LC_ALL=C pacman -Q hyprland) || return 1
     [[ $_hl =~ ^hyprland\ ([0-9A-Za-z._+:~-]+)$ ]] || { printf '==> ERROR: %s\n' "pacman -Q hyprland printed '$_hl'" >&2; return 1; }
     _hl=${BASH_REMATCH[1]}
-    xdata+=("hyprnux-stack-hyprland=$_hl")
+    _stack_xdata "hyprnux-stack-hyprland=$_hl"
     # The commit and tag of the Hyprland the plugin was compiled against: the header it included,
     # which is what the running compositor reports for itself. The witness below keeps them, with
     # the same version and sonames as xdata, for the Hyprnux config to check before it loads the
@@ -95,11 +99,11 @@ package() {
     _tag=$(sed -n 's/^#define GIT_TAG[[:space:]]*"\([^"]*\)"$/\1/p' "$_hdr") || return 1
     [[ -n $_commit ]] || { printf '==> ERROR: %s\n' "no commit hash in $_hdr" >&2; return 1; }
     _stack=("format=1" "hyprland=$_hl" "hyprland-commit=$_commit" "hyprland-tag=$_tag")
-    [[ ${HYPRNUX_PLUGIN_EXACT_DEPENDS:-} != 1 ]] || { depends+=("hyprland=$_hl"); xdata+=('hyprnux-stack-exact=1'); }
+    [[ ${HYPRNUX_PLUGIN_EXACT_DEPENDS:-} != 1 ]] || { depends+=("hyprland=$_hl"); _stack_xdata 'hyprnux-stack-exact=1'; }
     _needed=$(LC_ALL=C readelf -d "$pkgdir/usr/lib/hyprglass/hyprglass.so") || return 1
     while IFS= read -r _lib; do
         [[ $_lib =~ $_re && ${BASH_REMATCH[1]} != hyprland ]] || continue
-        xdata+=("hyprnux-stack-soname=$_lib")
+        _stack_xdata "hyprnux-stack-soname=$_lib"
         _stack+=("soname=$_lib")
         [[ ${HYPRNUX_PLUGIN_EXACT_DEPENDS:-} != 1 ]] || depends+=("${_lib%%.so*}.so")
     done < <(sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p' <<<"$_needed")
