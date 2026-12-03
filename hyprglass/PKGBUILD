@@ -80,7 +80,7 @@ package() {
     # of the installed Hyprland and the soname of each Hyprland library the plugin links (makepkg
     # writes `libX.so` as `libX.so=N-64`), which pacman holds to. The libraries of the stack are
     # libhypr<name> and libaquamarine (_re), hyprland itself aside.
-    local _hl _lib _needed _hdr _commit _tag _stack _re='^lib(hypr[a-z0-9]+|aquamarine)\.so(\..+)?$'
+    local _hl _lib _needed _hdr _commit _tag _stack _re='^lib(hypr[a-z0-9]+|aquamarine)[.]so([.].+)?$'
     _hl=$(LC_ALL=C pacman -Q hyprland) || return 1
     [[ $_hl =~ ^hyprland\ ([0-9A-Za-z._+:~-]+)$ ]] || { printf '==> ERROR: %s\n' "pacman -Q hyprland printed '$_hl'" >&2; return 1; }
     _hl=${BASH_REMATCH[1]}
