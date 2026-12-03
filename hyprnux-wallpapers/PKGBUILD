@@ -18,9 +18,8 @@ unset _d
 
 # This folder's src/ holds the sources, and makepkg run here with the default
 # BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
-# Hyprnux's packaging tooling sets BUILDDIR outside this folder.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
-    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (Hyprnux's packaging tooling does)" >&2
     exit 1
 fi
 
@@ -66,7 +65,7 @@ url="https://hyprnux.org"
 # author. NOTICE gives each set its author and terms; MIT covers the tools
 # and tests of this folder.
 license=('CC-BY-4.0' 'MIT' 'LicenseRef-wallpapper-examples')
-# This package was called hyprnux-backgrounds until build 12. An upgrade swaps
+# This package was formerly named hyprnux-backgrounds. An upgrade swaps
 # one for the other (both install the same files), and a package that still
 # depends on the old name is satisfied by this one. A shell before 0.1.0-14
 # does not turn the calendar wallpaper: this package conflicts with it, so a
