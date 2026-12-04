@@ -9,6 +9,9 @@ is in another repository.
 - `hyprnux-wallpapers`:
   [hyprnux/hyprnux-wallpapers](https://github.com/hyprnux/hyprnux-wallpapers),
   at the tag of the recipe's `pkgver`.
+- `hyprnux-droplet` and `hyprnux-droplet-gui`:
+  [hyprnux/hyprnux-droplet](https://github.com/hyprnux/hyprnux-droplet), at
+  the tag of the recipe's `pkgver`.
 - `hyprnux-cursors`, `hyprnux-desktop-sync`, `hyprnux-fonts`,
   `hyprnux-gtk-theme`, `hyprnux-palette`, `hyprnux-qt-style` and
   `xdg-desktop-portal-hyprnux`:
@@ -41,6 +44,16 @@ repository into the folder before running makepkg:
 ```bash
 git clone https://github.com/hyprnux/hyprnux-wallpapers
 git -C hyprnux-wallpapers archive v<pkgver> | tar -x -C build/hyprnux-wallpapers
+```
+
+`hyprnux-droplet` builds its two packages from the Cargo workspace at the root
+of its code's repository, which its recipe expects in the same folder. Export
+the tag of the recipe's `pkgver` from that repository into the folder before
+running makepkg:
+
+```bash
+git clone https://github.com/hyprnux/hyprnux-droplet
+git -C hyprnux-droplet archive v<pkgver> | tar -x -C build/hyprnux-droplet
 ```
 
 The seven recipes whose code is in `hyprnux-toolkit` do not build this way.
