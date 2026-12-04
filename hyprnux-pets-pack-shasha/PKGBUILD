@@ -1,0 +1,178 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: README.md -- documentation, never installed
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# One pet pack, Shasha, and nothing else: the pack in
+# /usr/share/hyprnux/pets/shasha, where the shell and Settings read a
+# system pack (docs/3-pack-format.md of hyprnux-pets), with its SHA256SUMS, and
+# its licence. One pack, one package: the pet (hyprnux-pets, which depends on
+# this one) moves faster than its packs. pkgver is the pack's own version
+# (the workshop's pack-v9) and changes only with the pack; pkgrel is the
+# build in which this folder or the pack last changed (Hyprnux's repository
+# tooling sets it), so a build that changes neither keeps it. Nothing is run
+# when it installs: no program, no unit, no install script; hyprnux-desktop gets
+# it through hyprnux-pets, as data only (tests/test_app_depends.sh of
+# hyprnux-desktop). Its tests are hyprnux-pets' (hyprnux-pets/tests/run-tests.sh
+# of the hyprnux-pets repository builds and installs the two together).
+pkgname=hyprnux-pets-pack-shasha
+pkgver=9
+pkgrel=14
+pkgdesc="Shasha pet pack for the Hyprnux shell"
+arch=('any')
+url="https://hyprnux.org"
+# The pack's licence: pets/shasha/LICENSE.txt of hyprnux-pets, which the import
+# tool gives the pack and pet.json names (installed below).
+license=('CC-BY-4.0')
+# python runs the pack import tool (prepare() below), and cargo builds the
+# program that tool checks the pack with, pack-check (hyprnux-pets' crate).
+makedepends=('python' 'cargo' 'rust')
+options=('!debug')
+source=()
+sha256sums=()
+
+# The pack shipped, by id. It is not in git: it comes from the folder
+# HYPRNUX_PETS_PACK_SRC names, an absolute path to the pack or to the art
+# workshop holding it, and nothing is taken by default. The pets/shasha folder
+# of hyprnux-pets is a sample for development and tests, never shipped silently.
+_pack=shasha
+# How each refusal below says to build.
+_pack_usage='HYPRNUX_PETS_PACK_SRC=<absolute path to the pack folder or the art workshop holding it> in the environment of the build; tests: HYPRNUX_PETS_PACK_SRC=<the hyprnux-pets checkout>/pets/shasha'
+
+# The pack, so a missing or refused one stops the build before anything is
+# packaged. pack-check is fetched and built here too, as hyprnux-pets' two
+# programs are (its PKGBUILD): cargo fetch is the one step that reaches the
+# network (crates.io, against the crate's committed Cargo.lock); the build and
+# every run after it are offline.
+prepare() {
+    _pack_prepare
+}
+
+# The pack prepare() made, copied: files and folders only, no link followed.
+# SHA256SUMS ships in the pack's folder: what the pack holds, checkable after
+# the fact.
+package() {
+    local pack="$srcdir/pack/$_pack" dest="$pkgdir/usr/share/hyprnux/pets" odd
+    _pack_source > /dev/null || return 1
+    if [[ ! -f $pack/SHA256SUMS ]]; then
+        printf '==> ERROR: %s\n' "no pack prepared in $pack: prepare() makes it (no --noprepare); $_pack_usage" >&2
+        return 1
+    fi
+    odd=$(find "$pack" ! -type f ! -type d -print -quit)
+    if [[ -n $odd ]]; then
+        printf '==> ERROR: %s\n' "${odd#"$pack"/} is neither a file nor a folder" >&2
+        return 1
+    fi
+    install -dm755 "$dest"
+    cp -r --no-preserve=ownership,mode "$pack" "$dest/$_pack"
+    install -Dm644 "$pack/LICENSE.txt" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.txt"
+    find "$pkgdir" -type d -exec chmod 755 {} +
+    find "$pkgdir" -type f -exec chmod 644 {} +
+    _check_package
+}
+
+# The pack, through the pet's own import tool (hyprnux-pets'
+# scripts/import_pack.py, in this build tree): it keeps only what the pack
+# format reads (pet.json, preview.png, the strips pet.json names), never follows
+# a link, gives the pack the licence of hyprnux-pets' pets/<id>, checks it by the
+# pet's rules, writes SHA256SUMS, and refuses with a non-zero exit, nothing made.
+# Then the folder must hold exactly what SHA256SUMS lists, each sum right,
+# and the build says which pack it took.
+# The licence is read from the pets/ folder of hyprnux-pets, which the build tree
+# holds inside the whole component, not among the package folders: --pets names it.
+_pack_prepare() {
+    local src pack="$srcdir/pack/$_pack" listed present strips bytes digest check
+    src=$(_pack_source) || return 1
+    check=$(_pack_check_build) || return 1
+    rm -rf -- "$srcdir/pack"
+    # hyprnux-inputs: components/hyprnux-pets/pets
+    if ! HYPRNUX_PACK_CHECK=$check python3 "$startdir/../hyprnux-pets/scripts/import_pack.py" --pets "$startdir/../../components/hyprnux-pets/pets" --out "$srcdir/pack" "$src"; then
+        printf '==> ERROR: %s\n' "the pack import tool refused $src; $_pack_usage" >&2
+        return 1
+    fi
+    if [[ $(ls -A "$srcdir/pack") != "$_pack" || ! -f $pack/SHA256SUMS ]]; then
+        printf '==> ERROR: %s\n' "$src is not the pack $_pack ($(ls -A "$srcdir/pack" | paste -sd' ')); $_pack_usage" >&2
+        return 1
+    fi
+    if ! (cd "$pack" && sha256sum -c --strict --quiet SHA256SUMS); then
+        printf '==> ERROR: %s\n' "the pack does not match its SHA256SUMS" >&2
+        return 1
+    fi
+    listed=$(cut -c67- "$pack/SHA256SUMS" | LC_ALL=C sort)
+    present=$(cd "$pack" && find . ! -type d ! -path ./SHA256SUMS -printf '%P\n' | LC_ALL=C sort)
+    if [[ $listed != "$present" ]]; then
+        printf '==> ERROR: %s\n' "the pack holds other files than its SHA256SUMS lists" >&2
+        return 1
+    fi
+    strips=$(grep -c '  anim/[^/]*\.png$' "$pack/SHA256SUMS")
+    bytes=$(find "$pack" -type f -printf '%s\n' | awk '{ n += $1 } END { print n + 0 }')
+    digest=$(sha256sum < "$pack/SHA256SUMS")
+    printf '==> Pack %s: %s, %s strips, %s bytes, pack-sha256 %s\n' "$_pack" "$src" "$strips" "$bytes" "${digest%% *}"
+}
+
+# pack-check, the pet's own reading of a built pack (the engine's pack rules
+# and the strips' PNG headers), built once from hyprnux-pets' crate of that
+# name: its path is printed for import_pack.py (HYPRNUX_PACK_CHECK). Fetched
+# against the crate's committed Cargo.lock, then built --frozen (--locked and
+# --offline) into $srcdir/target-pack-check, so a developer's own target
+# folder is untouched. Cargo's messages go to stderr, the path alone to stdout.
+_pack_check_build() {
+    local crate="$startdir/../hyprnux-pets/pack-check" host built="$srcdir/target-pack-check/release/pack-check"
+    host=$(rustc --print host-tuple) || return 1
+    (cd "$crate" && cargo fetch --locked --target "$host" >&2) || return 1
+    (cd "$crate" && CARGO_TARGET_DIR="$srcdir/target-pack-check" CARGO_NET_OFFLINE=true \
+        cargo build --frozen --release >&2) || return 1
+    if [[ ! -x $built ]]; then
+        printf '==> ERROR: %s\n' "the pack-check build made no program at $built" >&2
+        return 1
+    fi
+    printf '%s\n' "$built"
+}
+
+# HYPRNUX_PETS_PACK_SRC without its trailing slashes; unset or relative, a
+# refusal.
+_pack_source() {
+    local src=${HYPRNUX_PETS_PACK_SRC:-}
+    if [[ -z $src ]]; then
+        printf '==> ERROR: %s\n' "HYPRNUX_PETS_PACK_SRC is not set: no pack to ship; $_pack_usage" >&2
+        return 1
+    fi
+    if [[ $src != /* ]]; then
+        printf '==> ERROR: %s\n' "HYPRNUX_PETS_PACK_SRC is not an absolute path ($src); $_pack_usage" >&2
+        return 1
+    fi
+    while [[ $src == */ && $src != / ]]; do
+        src=${src%/}
+    done
+    printf '%s\n' "$src"
+}
+
+# The package holds the pack and its licence, data alone: plain files, 644,
+# under the pack's folder or the licence's; no program, no link, no unit.
+_check_package() {
+    local found src
+    found=$(cd "$pkgdir" && find . ! -type d ! \( -type f -perm 644 \
+        \( -path "./usr/share/hyprnux/pets/$_pack/*" -o -path "./usr/share/licenses/$pkgname/LICENSE.txt" \) \) \
+        -printf '%m %y %p\n')
+    if [[ -n $found ]]; then
+        printf '==> ERROR: %s\n' "$pkgname must ship its pack and its licence alone, plain files (644): $found" >&2
+        return 1
+    fi
+    # The pack's source folder is the builder's own: nothing names it.
+    src=$(_pack_source) || return 1
+    if grep -rqF -- "$src" "$pkgdir"; then
+        printf '==> ERROR: %s\n' "the package names the pack's source folder $src" >&2
+        return 1
+    fi
+}
