@@ -1,0 +1,120 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+pkgbase=hyprnux-droplet
+pkgname=('hyprnux-droplet' 'hyprnux-droplet-gui')
+pkgver=1.0.0
+pkgrel=3
+pkgdesc="Hardware optimization droplets for Hyprnux"
+arch=('x86_64')
+url="https://github.com/hyprnux/hyprnux-droplet"
+license=('MIT')
+makedepends=('cargo' 'rust')
+# check()'s t50 parses every fixture's .lua patch with /usr/bin/luac.
+checkdepends=('lua')
+source=()
+sha256sums=()
+
+# The committed Cargo.lock's crates, fetched here with the network; build()
+# and check() run offline (`--frozen`) from them.
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+# Out of tree ($srcdir/target): the folder is read-only in the release build
+# container, and the binaries package() installs are this build's.
+build() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --workspace --frozen
+}
+
+# The tests build in a folder of their own: with dev-dependencies on, cargo
+# may build the crates again with other features, and the installed binaries
+# must stay the ones build() made.
+check() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target-check" cargo test --release --workspace --frozen
+}
+
+package_hyprnux-droplet() {
+    pkgdesc="CLI for Hyprnux hardware optimization droplets"
+    # jq and systemd: the first-boot unit and its script.
+    depends=('git' 'pacman' 'jq' 'systemd' 'procps-ng')
+    # Set by `repo local add` (local_dirs, local_apply): kept on upgrade.
+    backup=('etc/hyprnux/droplets/repos.yaml')
+    
+    cd "$startdir"
+    
+    # Install CLI binary
+    install -Dm755 "$srcdir/target/release/hyprnux-droplet" "$pkgdir/usr/bin/hyprnux-droplet"
+    
+    # Install pacman hook
+    install -Dm644 "hooks/hyprnux-droplet.hook" "$pkgdir/usr/share/libalpm/hooks/hyprnux-droplet.hook"
+
+    # The first-boot unit: applies the droplets that match the
+    # hardware once the first-boot assistant is done, and stops once it
+    # has. Enabled by its link here (pacman applies no preset): an
+    # installation that has the assistant's marker and receives this
+    # package at an update runs it too; one that never went through the
+    # assistant has no marker and applies droplets by hand
+    # (`hyprnux-droplet install`). `systemctl mask` turns it off.
+    install -Dm755 firstboot/firstboot.sh "$pkgdir/usr/lib/hyprnux-droplet/firstboot"
+    install -Dm644 systemd/hyprnux-droplet-firstboot.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-firstboot.service"
+    install -dm755 "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../hyprnux-droplet-firstboot.service \
+        "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/hyprnux-droplet-firstboot.service"
+    # The assistant ends without a restart: its end starts the unit in the
+    # same boot (OnSuccess=, a drop-in on hyprnux-firstboot's engine, and
+    # one on its console fallback).
+    install -Dm644 systemd/hyprnux-firstboot-droplet.conf \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot.service.d/50-hyprnux-droplet.conf"
+    install -Dm644 systemd/hyprnux-firstboot-console-droplet.conf \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot-console.service.d/50-hyprnux-droplet.conf"
+    
+    # Create required directories
+    install -dm755 "$pkgdir/etc/hyprnux/droplets"
+    install -dm755 "$pkgdir/var/lib/hyprnux/droplets"
+    install -dm755 "$pkgdir/var/lib/hyprnux/droplets/backups"
+    install -dm755 "$pkgdir/usr/share/hyprnux/droplets"
+
+    # Hardware droplets shipped with the engine (droplets/<name>/droplet.yaml):
+    # the system source, read first, root-owned and not group/other-writable
+    local droplet name
+    for droplet in droplets/*/droplet.yaml; do
+        [[ -e $droplet ]] || continue
+        name=${droplet%/droplet.yaml}
+        name=${name#droplets/}
+        install -dm755 "$pkgdir/usr/share/hyprnux/droplets/$name"
+        install -m644 "$droplet" "$pkgdir/usr/share/hyprnux/droplets/$name/droplet.yaml"
+    done
+
+    # Install default configuration
+    install -Dm644 "config/repos.yaml.example" "$pkgdir/etc/hyprnux/droplets/repos.yaml"
+}
+
+package_hyprnux-droplet-gui() {
+    pkgdesc="GUI for Hyprnux hardware optimization droplets"
+    depends=('hyprnux-droplet' 'gtk3')
+    
+    cd "$startdir"
+    
+    # Install GUI binary
+    install -Dm755 "$srcdir/target/release/hyprnux-droplet-gui" "$pkgdir/usr/bin/hyprnux-droplet-gui"
+    
+    # Install desktop file
+    install -Dm644 "gui/hyprnux-droplet.desktop" "$pkgdir/usr/share/applications/hyprnux-droplet.desktop"
+}
