@@ -1,0 +1,222 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: CONTRIBUTING.md README.md -- documentation, never installed
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (Hyprnux's packaging tooling does)" >&2
+    exit 1
+fi
+
+# One build, two packages: the app and the root helper it asks for (see
+# docs/privileged-helper.md). The helper is a package of its own so that
+# the root code is one reviewed unit. The app depends on the helper at its
+# own version, so an installed store can always install, update and remove,
+# and install an AUR package it built under the person's account. Neither
+# goes into a repository or an image until the helper is approved.
+pkgbase=hyprnux-store
+pkgname=(hyprnux-store hyprnux-store-helper)
+pkgver=1.0.0
+pkgrel=4
+arch=('x86_64')
+url="https://hyprnux.org"
+# The app and its root helper: GPL-3.0-or-later.
+license=('GPL-3.0-or-later')
+makedepends=('cargo' 'rust')
+# The bus tests start a private dbus-daemon.
+checkdepends=('dbus')
+# ring (TLS, `net` feature) builds C through the cc crate: makepkg's
+# -flto=auto CFLAGS turn those objects into GCC LTO bytecode that rustc's
+# link does not take. No -debug package.
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+# The root helper's entry points (one per polkit action) and its commit
+# runner: /usr/lib/hyprnux-store/, never on PATH. install-aur installs a
+# package the app built under the person's account, from its bytes on
+# stdin (section 9bis). maintain is not shipped until its unlock verb is
+# written (docs/privileged-helper.md section 4).
+_entry_points=(
+    hyprnux-store-helper-update
+    hyprnux-store-helper-install
+    hyprnux-store-helper-remove
+    hyprnux-store-helper-install-aur
+    hyprnux-store-commit
+)
+
+# Crates fetched once, against the committed Cargo.lock; every later cargo
+# run is offline.
+prepare() {
+    cd "$startdir"
+    local m
+    for m in Cargo.toml flathub-file/Cargo.toml; do
+        cargo fetch --locked --manifest-path "$m" --target "$(rustc --print host-tuple)"
+    done
+}
+
+# Out of tree ($srcdir/target), so a developer's own target/ is untouched.
+#
+# The release gate runs here, not in check(): --nocheck must not skip it.
+# check-release-no-sim.sh builds the crate without `net`, with it, and the
+# app as below, and proves neither the app nor any entry point holds a sim,
+# fixture, test trust, test variable or debug-only flag, that no entry
+# point holds network, UI or bus code, and that the app has the real pkexec
+# on and no window gate. The two builds below then reuse its artifacts
+# (same features, same fingerprints): the shipped files are the bytes it
+# checked.
+build() {
+    cd "$startdir"
+    export CARGO_TARGET_DIR="$srcdir/target" CARGO_NET_OFFLINE=true
+    scripts/check-release-no-sim.sh
+    # The app: the `net` feature (its default), named explicitly, and
+    # `pkexec`, which lets Install start the root helper through the real
+    # pkexec once hyprnux-store-helper is installed.
+    cargo build --frozen --release --no-default-features --features net,pkexec \
+        --bin hyprnux-store
+    # The root helper: without `net` (docs/privileged-helper.md section 3).
+    # Built last, so target/release holds these and not the `net` ones.
+    cargo build --frozen --release --no-default-features \
+        "${_entry_points[@]/#/--bin=}"
+}
+
+# The tests build in a folder of their own: with dev-dependencies on, cargo
+# builds hyprnux-policy with its test-only trust, and the installed binaries
+# must stay the ones build() checked.
+check() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target-check" cargo test --frozen --release
+    # The Flathub file's reader is a crate of its own (its own workspace):
+    # the store's tests build it but never run its tests, which alone prove
+    # a link, another owner or a writable folder on the way is refused.
+    # Their folders go under $srcdir: the tree is read-only, never /tmp.
+    HYPRNUX_FLATHUB_FILE_TEST_DIR="$srcdir/flathub-file-tests" \
+        CARGO_TARGET_DIR="$srcdir/target-flathub-file-check" cargo test --frozen --release \
+        --manifest-path flathub-file/Cargo.toml
+}
+
+package_hyprnux-store() {
+    pkgdesc="Hyprnux Store: find, install and update apps"
+    depends=(
+        # The window and renderer libraries are dlopen()ed at start, so they
+        # never show up as ELF dependencies.
+        'wayland'
+        'libxkbcommon'
+        'libglvnd'
+        'vulkan-icd-loader'
+        # pacman-conf and the read-only pacman queries (repositories,
+        # installed apps, pending updates).
+        'pacman'
+        # gpgv checks the AppStream data and the keyring file.
+        'gnupg'
+        # The user units (the daily update check).
+        'systemd'
+        # The catalog: /usr/share/swcatalog (Arch's AppStream data and icons).
+        'archlinux-appstream-data'
+        # The root helper, at this exact version: an installed store can
+        # install, update and remove. The helper does not depend back on the
+        # app (no cycle); this edge pins the pair.
+        "hyprnux-store-helper=$pkgver-$pkgrel"
+        # The showcase Discover shows (the Hyprnux picks): plain data, it
+        # depends on no package back.
+        'hyprnux-store-editorial'
+    )
+    optdepends=(
+        'flatpak: Flatpak apps'
+        'hyprnux-settings: the Sources and Updates settings pages'
+    )
+
+    cd "$startdir"
+    local release="$srcdir/target/release"
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm755 "$release/hyprnux-store" "$pkgdir/usr/bin/hyprnux-store"
+
+    # The scheduled update check and the unit that applies its schedule,
+    # as the session's user: enabled for everyone in a Hyprnux session by
+    # vendor links (`mask` turns them off).
+    local units="$pkgdir/usr/lib/systemd/user"
+    install -Dm644 data/systemd/hyprnux-store-updates.service "$units/hyprnux-store-updates.service"
+    install -Dm644 data/systemd/hyprnux-store-updates.timer "$units/hyprnux-store-updates.timer"
+    install -Dm644 data/systemd/hyprnux-store-schedule.service "$units/hyprnux-store-schedule.service"
+    install -Dm644 data/systemd/hyprnux-store-schedule.path "$units/hyprnux-store-schedule.path"
+    install -Dm644 data/systemd/hyprnux-store-autoupdate.service "$units/hyprnux-store-autoupdate.service"
+    install -dm755 "$units/hyprnux-session.target.wants"
+    ln -s ../hyprnux-store-updates.timer "$units/hyprnux-session.target.wants/hyprnux-store-updates.timer"
+    ln -s ../hyprnux-store-schedule.path "$units/hyprnux-session.target.wants/hyprnux-store-schedule.path"
+    ln -s ../hyprnux-store-schedule.service "$units/hyprnux-session.target.wants/hyprnux-store-schedule.service"
+
+    # The launcher entry and the bus activation it names (DBusActivatable):
+    # the notification's « Open » and a second launch reach the one store.
+    install -Dm644 data/org.hyprnux.Store.desktop "$pkgdir/usr/share/applications/org.hyprnux.Store.desktop"
+    install -Dm644 data/org.hyprnux.Store.service "$pkgdir/usr/share/dbus-1/services/org.hyprnux.Store.service"
+
+    # The Flathub remote file, a copy of the one Arch's flatpak package
+    # ships (sha256 in the commit message). It is kept out of
+    # /usr/share/flatpak/remotes.d on purpose: flatpak would load that one
+    # as a system remote without a word to the person. Here it only feeds
+    # `flatpak remote-add --user --from`, once the person agrees, and
+    # hyprnux-flathub-file checks it first (Url, GPGKey, one group, no link
+    # in the folders above it). Not a depend: flatpak stays an optdepend.
+    install -Dm644 data/flathub.flatpakrepo "$pkgdir/usr/share/hyprnux-store/flathub.flatpakrepo"
+
+    # Its Settings pages and their catalogs. The top-level locales/ are
+    # compiled in and must not be installed.
+    local src=settings.d/hyprnux-store
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-store"
+    install -dm755 "$pages"
+    cp -r --no-preserve=ownership,mode "$src/." "$pages/"
+    find "$pages" -type d -exec chmod 755 {} +
+    find "$pages" -type f -exec chmod 644 {} +
+}
+
+package_hyprnux-store-helper() {
+    pkgdesc="Hyprnux Store root helper: installs, updates and removes system apps after an admin prompt"
+    depends=(
+        # No dependency on the app: the app depends on this package at the
+        # same version (the two speak one protocol, strictly), which already
+        # refuses a helper upgrade alone, and a back edge would be a cycle.
+        # The helper's only mutation, and pacman-conf.
+        'pacman'
+        # The pkexec the app starts it with, and the polkit actions.
+        'polkit'
+        # systemd-run and systemd-inhibit (the commit unit).
+        'systemd'
+    )
+
+    cd "$startdir"
+    local release="$srcdir/target/release"
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    # The root helper's folder: root's, no group or other write bit at any
+    # level (hyprnux-policy's rule; the app and the helper refuse otherwise).
+    # Never setuid: pkexec runs the entry points, a systemd unit the commit
+    # runner. The protected list has no /etc override; without it the
+    # helper refuses every mutation (exit 10).
+    local lib="$pkgdir/usr/lib/hyprnux-store"
+    install -dm755 "$lib"
+    install -m644 data/helper/protected-packages.json "$lib/protected-packages.json"
+    local entry
+    for entry in "${_entry_points[@]}"; do
+        install -m755 "$release/$entry" "$lib/$entry"
+    done
+    # One action per entry point, bound to its path, auth_admin each time
+    # but update (auth_admin_keep: kept for the session).
+    install -Dm644 data/polkit/org.hyprnux.store.policy \
+        "$pkgdir/usr/share/polkit-1/actions/org.hyprnux.store.policy"
+}
+
