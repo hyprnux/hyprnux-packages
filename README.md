@@ -12,6 +12,9 @@ is in another repository.
 - `hyprnux-droplet` and `hyprnux-droplet-gui`:
   [hyprnux/hyprnux-droplet](https://github.com/hyprnux/hyprnux-droplet), at
   the tag of the recipe's `pkgver`.
+- `hyprnux-store` and `hyprnux-store-editorial`:
+  [hyprnux/hyprnux-store](https://github.com/hyprnux/hyprnux-store), each in
+  the folder of its name, at the tag of the `hyprnux-store` recipe's `pkgver`.
 - `hyprnux-cursors`, `hyprnux-desktop-sync`, `hyprnux-fonts`,
   `hyprnux-gtk-theme`, `hyprnux-palette`, `hyprnux-qt-style` and
   `xdg-desktop-portal-hyprnux`:
@@ -54,6 +57,17 @@ running makepkg:
 ```bash
 git clone https://github.com/hyprnux/hyprnux-droplet
 git -C hyprnux-droplet archive v<pkgver> | tar -x -C build/hyprnux-droplet
+```
+
+`hyprnux-store` and `hyprnux-store-editorial` each build from the folder of
+their name in their code's repository, which their recipe expects in the same
+folder; keep the two folders side by side in `build`. Export both folders from
+the tag of the `hyprnux-store` recipe's `pkgver` before running makepkg:
+
+```bash
+git clone https://github.com/hyprnux/hyprnux-store
+git -C hyprnux-store archive v<pkgver> hyprnux-store | tar -x --strip-components=1 -C build/hyprnux-store
+git -C hyprnux-store archive v<pkgver> hyprnux-store-editorial | tar -x --strip-components=1 -C build/hyprnux-store-editorial
 ```
 
 The seven recipes whose code is in `hyprnux-toolkit` do not build this way.
