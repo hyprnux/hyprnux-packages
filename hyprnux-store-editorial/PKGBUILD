@@ -1,0 +1,45 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (Hyprnux's packaging tooling does)" >&2
+    exit 1
+fi
+
+pkgname=hyprnux-store-editorial
+pkgver=0.1.0
+pkgrel=14
+pkgdesc="Hyprnux Store: the Hyprnux picks"
+arch=('any')
+url="https://hyprnux.org"
+license=('MIT')
+# The file is plain data and needs nothing installed to be read. Its format
+# (version 1) is guarded by refusing the stores older than the first one that
+# reads it; raise this bound when the format changes.
+conflicts=('hyprnux-store<0.1.0')
+options=('!debug')
+source=()
+sha256sums=()
+
+# No check() here: the store's test the_shipped_editorial_file_is_read_whole
+# reads this very file with the reader the store ships, in the store's gates.
+
+package() {
+    install -dm755 "$pkgdir/usr/share/hyprnux-store/editorial"
+    install -m644 "$startdir/editorial.json" \
+        "$pkgdir/usr/share/hyprnux-store/editorial/editorial.json"
+}
