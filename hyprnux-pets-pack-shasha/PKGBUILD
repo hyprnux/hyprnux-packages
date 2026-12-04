@@ -16,42 +16,44 @@ unset _d
 
 # One pet pack, Shasha, and nothing else: the pack in
 # /usr/share/hyprnux/pets/shasha, where the shell and Settings read a
-# system pack (docs/3-pack-format.md of hyprnux-pets), with its SHA256SUMS, and
+# system pack (the pet's pack format documentation), with its SHA256SUMS, and
 # its licence. One pack, one package: the pet (hyprnux-pets, which depends on
-# this one) moves faster than its packs. pkgver is the pack's own version
-# (the workshop's pack-v9) and changes only with the pack; pkgrel is the
-# build in which this folder or the pack last changed (Hyprnux's repository
-# tooling sets it), so a build that changes neither keeps it. Nothing is run
+# this one) moves faster than its packs. pkgver is the pack's own version and
+# changes only with the pack; pkgrel is the build in which this folder or the
+# pack last changed (Hyprnux's repository tooling sets it), so a build that
+# changes neither keeps it. Nothing is run
 # when it installs: no program, no unit, no install script; hyprnux-desktop gets
 # it through hyprnux-pets, as data only (tests/test_app_depends.sh of
-# hyprnux-desktop). Its tests are hyprnux-pets' (hyprnux-pets/tests/run-tests.sh
-# of the hyprnux-pets repository builds and installs the two together).
+# hyprnux-desktop). Its tests are the pet's: the pet's test script builds and
+# installs the two together.
 pkgname=hyprnux-pets-pack-shasha
 pkgver=9
 pkgrel=14
 pkgdesc="Shasha pet pack for the Hyprnux shell"
 arch=('any')
 url="https://hyprnux.org"
-# The pack's licence: pets/shasha/LICENSE.txt of hyprnux-pets, which the import
-# tool gives the pack and pet.json names (installed below).
+# The pack's licence: LICENSE.txt of the pack in the component
+# (components/hyprnux-pets/pets/shasha), which the import tool gives the pack
+# and pet.json names (installed below).
 license=('CC-BY-4.0')
 # python runs the pack import tool (prepare() below), and cargo builds the
-# program that tool checks the pack with, pack-check (hyprnux-pets' crate).
+# program that tool checks the pack with, pack-check (the pet's crate of that
+# name).
 makedepends=('python' 'cargo' 'rust')
 options=('!debug')
 source=()
 sha256sums=()
 
-# The pack shipped, by id. It is not in git: it comes from the folder
-# HYPRNUX_PETS_PACK_SRC names, an absolute path to the pack or to the art
-# workshop holding it, and nothing is taken by default. The pets/shasha folder
-# of hyprnux-pets is a sample for development and tests, never shipped silently.
+# The pack shipped, by id. It is in the component, in this build tree, at
+# components/hyprnux-pets/pets/<id>, and that folder is the source by default.
+# HYPRNUX_PETS_PACK_SRC, an absolute path to a pack folder, in the environment
+# of the build overrides it.
 _pack=shasha
 # How each refusal below says to build.
-_pack_usage='HYPRNUX_PETS_PACK_SRC=<absolute path to the pack folder or the art workshop holding it> in the environment of the build; tests: HYPRNUX_PETS_PACK_SRC=<the hyprnux-pets checkout>/pets/shasha'
+_pack_usage='HYPRNUX_PETS_PACK_SRC=<absolute path to a pack folder> in the environment of the build overrides the component'"'"'s pets/shasha'
 
 # The pack, so a missing or refused one stops the build before anything is
-# packaged. pack-check is fetched and built here too, as hyprnux-pets' two
+# packaged. pack-check is fetched and built here too, as the pet's two
 # programs are (its PKGBUILD): cargo fetch is the one step that reaches the
 # network (crates.io, against the crate's committed Cargo.lock); the build and
 # every run after it are offline.
@@ -82,18 +84,24 @@ package() {
     _check_package
 }
 
-# The pack, through the pet's own import tool (hyprnux-pets'
-# scripts/import_pack.py, in this build tree): it keeps only what the pack
+# The pack, through the pet's own import tool (scripts/import_pack.py of the
+# pet, in this build tree): it keeps only what the pack
 # format reads (pet.json, preview.png, the strips pet.json names), never follows
-# a link, gives the pack the licence of hyprnux-pets' pets/<id>, checks it by the
-# pet's rules, writes SHA256SUMS, and refuses with a non-zero exit, nothing made.
-# Then the folder must hold exactly what SHA256SUMS lists, each sum right,
+# a link, gives the pack the licence of the component's pets/<id>, checks it by
+# the pet's rules, writes SHA256SUMS, and refuses with a non-zero exit, nothing
+# made. Then the folder must hold exactly what SHA256SUMS lists, each sum right,
 # and the build says which pack it took.
-# The licence is read from the pets/ folder of hyprnux-pets, which the build tree
+# The licence is read from the component's pets/ folder, which the build tree
 # holds inside the whole component, not among the package folders: --pets names it.
 _pack_prepare() {
     local src pack="$srcdir/pack/$_pack" listed present strips bytes digest check
     src=$(_pack_source) || return 1
+    # Before cargo fetches or builds anything. Only a source that is not there at
+    # all stops here: a link or a file is the import tool's to refuse, as ever.
+    if [[ ! -e $src && ! -L $src ]]; then
+        printf '==> ERROR: %s\n' "the pack's source folder $src is not there; $_pack_usage" >&2
+        return 1
+    fi
     check=$(_pack_check_build) || return 1
     rm -rf -- "$srcdir/pack"
     # hyprnux-inputs: components/hyprnux-pets/pets
@@ -122,7 +130,7 @@ _pack_prepare() {
 }
 
 # pack-check, the pet's own reading of a built pack (the engine's pack rules
-# and the strips' PNG headers), built once from hyprnux-pets' crate of that
+# and the strips' PNG headers), built once from the pet's crate of that
 # name: its path is printed for import_pack.py (HYPRNUX_PACK_CHECK). Fetched
 # against the crate's committed Cargo.lock, then built --frozen (--locked and
 # --offline) into $srcdir/target-pack-check, so a developer's own target
@@ -140,15 +148,16 @@ _pack_check_build() {
     printf '%s\n' "$built"
 }
 
-# HYPRNUX_PETS_PACK_SRC without its trailing slashes; unset or relative, a
-# refusal.
+# The pack's source folder, without its trailing slashes: HYPRNUX_PETS_PACK_SRC
+# when it is set (a relative value is a refusal), else the pack of the
+# component in this build tree, written without ".." or doubled slashes (the
+# folder need not exist, and no link is followed: realpath -m -s only reads the
+# text of the path).
 _pack_source() {
     local src=${HYPRNUX_PETS_PACK_SRC:-}
     if [[ -z $src ]]; then
-        printf '==> ERROR: %s\n' "HYPRNUX_PETS_PACK_SRC is not set: no pack to ship; $_pack_usage" >&2
-        return 1
-    fi
-    if [[ $src != /* ]]; then
+        src=$(realpath -m -s -- "$startdir/../../components/hyprnux-pets/pets/$_pack") || return 1
+    elif [[ $src != /* ]]; then
         printf '==> ERROR: %s\n' "HYPRNUX_PETS_PACK_SRC is not an absolute path ($src); $_pack_usage" >&2
         return 1
     fi
