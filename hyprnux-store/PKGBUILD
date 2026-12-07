@@ -174,8 +174,9 @@ package_hyprnux-store() {
     install -Dm644 data/flathub.flatpakrepo "$pkgdir/usr/share/hyprnux-store/flathub.flatpakrepo"
 
     # Its Settings pages and their catalogs. The top-level locales/ are
-    # compiled in and must not be installed.
+    # compiled in and must not be installed. No link may ship with them.
     local src=settings.d/hyprnux-store
+    "$startdir/../../scripts/check-settings-links.sh" "$src"
     local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-store"
     install -dm755 "$pages"
     cp -r --no-preserve=ownership,mode "$src/." "$pages/"
