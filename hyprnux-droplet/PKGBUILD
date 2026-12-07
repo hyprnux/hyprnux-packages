@@ -84,7 +84,18 @@ package_hyprnux-droplet() {
         "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot.service.d/50-hyprnux-droplet.conf"
     install -Dm644 systemd/hyprnux-firstboot-console-droplet.conf \
         "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot-console.service.d/50-hyprnux-droplet.conf"
-    
+
+    # The resume unit: at boot, finishes the droplet run a cut left (its
+    # journal), before the first-boot unit; skipped when there is no
+    # journal. Enabled by its link here, like the first-boot unit.
+    install -Dm644 systemd/hyprnux-droplet-resume.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-resume.service"
+    ln -s ../hyprnux-droplet-resume.service \
+        "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/hyprnux-droplet-resume.service"
+    # The folder of the operation file that Settings reads, made at every
+    # boot since /run is empty.
+    install -Dm644 tmpfiles.d/hyprnux-droplet.conf "$pkgdir/usr/lib/tmpfiles.d/hyprnux-droplet.conf"
+
     # Create required directories
     install -dm755 "$pkgdir/etc/hyprnux/droplets"
     install -dm755 "$pkgdir/var/lib/hyprnux/droplets"
