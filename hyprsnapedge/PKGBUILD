@@ -1,0 +1,129 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# The snap zone of a dragged window for Hyprland (hyprnux/hyprsnapedge), built
+# from its release tag v<pkgver>; prepare() stops when that tag no longer names
+# _tag_commit. This folder reads nothing outside itself. From a clone of
+# hyprnux-packages:
+#   git -C <clone> archive HEAD hyprsnapedge | tar -x -C <folder>
+#   cd <folder>/hyprsnapedge && makepkg
+# The plugin is built against Hyprland's own headers: the distribution
+# rebuilds it with every Hyprland update (the line below). The build record
+# follows the whole Hyprland stack on its own, from the package; the line is
+# still read by other tools.
+# It lists the packages whose update makes Hyprnux's tooling rebuild this one.
+# hyprnux-rebuild-with: hyprland aquamarine
+pkgname=hyprsnapedge
+pkgver=0.1.0
+pkgrel=1
+_tag_commit=cb05d78c5ec9354c2fc2d7290b2b9db24b58fa6b # v0.1.0
+pkgdesc="Snap zone of a dragged window for Hyprland, so a shell can preview where it would land"
+arch=('x86_64')
+url="https://github.com/hyprnux/hyprsnapedge"
+license=('BSD-3-Clause')
+depends=('hyprland>=0.57')
+# The Makefile adds --no-gnu-unique for g++ only, and sets its own CXXFLAGS
+# and LDFLAGS (-z now included): makepkg's are not used, but the path maps.
+makedepends=('git' 'gcc' 'make' 'pkgconf' 'hyprland' 'pixman' 'libdrm' 'lua' 'wayland')
+options=('!debug')
+source=("hyprsnapedge::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+prepare() {
+    if [[ $(git -C hyprsnapedge rev-parse HEAD) != "$_tag_commit" ]]; then
+        printf '==> ERROR: %s\n' "v$pkgver no longer names $_tag_commit" >&2
+        return 1
+    fi
+}
+
+build() {
+    cd "$srcdir/hyprsnapedge"
+    # Only the path maps of makepkg's CFLAGS: the plugin keeps its own flags.
+    local f flags maps=()
+    read -ra flags <<< "$CFLAGS"
+    for f in "${flags[@]}"; do
+        [[ $f == -ffile-prefix-map=* ]] && maps+=("$f")
+    done
+    # The version `hyprctl plugin list` shows (read by its Makefile): given
+    # here, never guessed by `git describe` in makepkg's clone.
+    make CXX=g++ HYPRSNAPEDGE_VERSION="$pkgver" PREFIX_MAP="${maps[*]}"
+}
+
+check() {
+    cd "$srcdir/hyprsnapedge"
+    make CXX=g++ check
+    local sym
+    for sym in pluginInit pluginExit pluginAPIVersion; do
+        nm -D --defined-only build/hyprsnapedge.so | grep -qw "$sym" || { echo "hyprsnapedge.so does not export $sym" >&2; return 1; }
+    done
+    # Hyprland opens a plugin lazily: only a plugin bound at load (-z now) fails to open, instead of
+    # killing Hyprland at its first call, when a function it needs is gone.
+    LC_ALL=C readelf -d build/hyprsnapedge.so | grep -Eq '\((FLAGS|FLAGS_1)\).*NOW' || { echo "hyprsnapedge.so is not linked with -z now" >&2; return 1; }
+}
+
+# makepkg refuses an xdata written inside package() (its lint), and the stack is known only at
+# build: package() reaches xdata through this function.
+_stack_xdata() { xdata+=("$@"); }
+
+package() {
+    cd "$srcdir/hyprsnapedge"
+    install -Dm755 build/hyprsnapedge.so "$pkgdir/usr/lib/hyprsnapedge/hyprsnapedge.so"
+    # A Hyprland plugin loads only into the Hyprland, and with the libraries, it was built with: the
+    # package says which, read here from this build, never typed. A command that fails fails the
+    # build. It goes in xdata, which pacman keeps and never uses: an update of Arch's Hyprland is not
+    # refused because of it. `hyprland>=0.57` in depends stays the floor. Only when the build sets
+    # HYPRNUX_PLUGIN_EXACT_DEPENDS=1 (off unless it does) does depends also hold the exact version
+    # of the installed Hyprland and the soname of each Hyprland library the plugin links (makepkg
+    # writes `libX.so` as `libX.so=N-64`), which pacman holds to. The libraries of the stack are
+    # libhypr<name> and libaquamarine (_re), hyprland itself aside.
+    local _hl _lib _needed _hdr _commit _tag _stack _re='^lib(hypr[a-z0-9]+|aquamarine)[.]so([.].+)?$'
+    _hl=$(LC_ALL=C pacman -Q hyprland) || return 1
+    [[ $_hl =~ ^hyprland\ ([0-9A-Za-z._+:~-]+)$ ]] || { printf '==> ERROR: %s\n' "pacman -Q hyprland printed '$_hl'" >&2; return 1; }
+    _hl=${BASH_REMATCH[1]}
+    _stack_xdata "hyprnux-stack-hyprland=$_hl"
+    # The commit and tag of the Hyprland the plugin was compiled against: the header it included,
+    # which is what the running compositor reports for itself. The witness below keeps them, with
+    # the same version and sonames as xdata, for the Hyprnux config to check before it loads the
+    # plugin (an old Hyprland still running after an update, a library that is gone).
+    _hdr=$(pkg-config --variable=prefix hyprland) || return 1
+    _hdr=$_hdr/hyprland/src/version.h
+    _commit=$(sed -n 's/^#define GIT_COMMIT_HASH[[:space:]]*"\([0-9a-f]\{40\}\)"$/\1/p' "$_hdr") || return 1
+    _tag=$(sed -n 's/^#define GIT_TAG[[:space:]]*"\([^"]*\)"$/\1/p' "$_hdr") || return 1
+    [[ -n $_commit ]] || { printf '==> ERROR: %s\n' "no commit hash in $_hdr" >&2; return 1; }
+    _stack=("format=1" "hyprland=$_hl" "hyprland-commit=$_commit" "hyprland-tag=$_tag")
+    [[ ${HYPRNUX_PLUGIN_EXACT_DEPENDS:-} != 1 ]] || { depends+=("hyprland=$_hl"); _stack_xdata 'hyprnux-stack-exact=1'; }
+    _needed=$(LC_ALL=C readelf -d "$pkgdir/usr/lib/hyprsnapedge/hyprsnapedge.so") || return 1
+    while IFS= read -r _lib; do
+        [[ $_lib =~ $_re && ${BASH_REMATCH[1]} != hyprland ]] || continue
+        _stack_xdata "hyprnux-stack-soname=$_lib"
+        _stack+=("soname=$_lib")
+        [[ ${HYPRNUX_PLUGIN_EXACT_DEPENDS:-} != 1 ]] || depends+=("${_lib%%.so*}.so")
+    done < <(sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p' <<<"$_needed")
+    printf '%s\n' "${_stack[@]}" >"$pkgdir/usr/lib/hyprsnapedge/stack"
+    chmod 644 "$pkgdir/usr/lib/hyprsnapedge/stack"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Alone in its drop-in: an error earlier in a file would unload the plugin with it. The Hyprnux
+    # config loads every drop-in of this folder, and loads the plugin through its stack check
+    # (hyprnux.load_plugin: one built for another Hyprland stays out and says so); without the
+    # config's check the plugin loads directly. The plugin's own repository holds no drop-in: this
+    # call is Hyprnux's.
+    install -dm755 "$pkgdir/usr/share/hyprnux/hyprland.d"
+    printf '%s\n' \
+        "if hyprnux and hyprnux.load_plugin then" \
+        "    hyprnux.load_plugin({ name = 'hyprsnapedge', path = '/usr/lib/hyprsnapedge/hyprsnapedge.so' })" \
+        "else" \
+        "    hl.plugin.load('/usr/lib/hyprsnapedge/hyprsnapedge.so')" \
+        "end" >"$pkgdir/usr/share/hyprnux/hyprland.d/32-hyprsnapedge.lua"
+}

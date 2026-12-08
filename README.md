@@ -6,6 +6,8 @@ is in another repository.
 
 - `hyprglass`: [hyprnux/hyprglass](https://github.com/hyprnux/hyprglass). The
   recipe fetches the tag of its `pkgver` itself.
+- `hyprsnapedge`: [hyprnux/hyprsnapedge](https://github.com/hyprnux/hyprsnapedge).
+  The recipe fetches the tag of its `pkgver` itself.
 - `hyprnux-wallpapers`:
   [hyprnux/hyprnux-wallpapers](https://github.com/hyprnux/hyprnux-wallpapers),
   at the tag of the recipe's `pkgver`.
@@ -38,7 +40,8 @@ BUILDDIR=~/.cache/makepkg makepkg
 
 `BUILDDIR` keeps makepkg's work out of the folder, which some recipes require.
 
-`hyprglass` builds this way as it is: its recipe fetches its code.
+`hyprglass` and `hyprsnapedge` build this way as they are: their recipes fetch
+their code.
 
 `hyprnux-wallpapers` installs files of its code's repository and expects them
 in the same folder. Export the tag of the recipe's `pkgver` from that
