@@ -19,6 +19,10 @@ unset _d
 # its child while the user lets it onto the local network (the pet's visits
 # documentation). The pet's pack is a package of its own,
 # hyprnux-pets-pack-shasha, among depends: the pet moves faster than its packs.
+# The Pets page of Settings is a version 1 page of org.hyprnux.pets. Settings
+# opens it only attested and signed: package() ends with
+# scripts/settings-pages-hook.sh, and a build that is not signed (no
+# scripts/build-package.sh --sign-key) is refused by the hook.
 # Nothing is run when the package installs: no install script; the unit starts
 # with the Hyprnux session's next start, as every session unit does.
 # hyprnux-desktop pulls this package by default and lets it ship those two
@@ -72,7 +76,10 @@ depends=(
 )
 # pkgconf: smithay-client-toolkit's build script asks pkg-config for xkbcommon,
 # and r-egl's (libwayshot, through hyprnux-ui) for egl, which libglvnd ships.
-makedepends=('cargo' 'rust' 'jq' 'pkgconf' 'libglvnd')
+# gnupg (gpgv): scripts/settings-pages-hook.sh, at the end of package(), checks
+# the cached signature of the Pets page against its anchor (jq reads the page
+# there too).
+makedepends=('cargo' 'rust' 'jq' 'pkgconf' 'libglvnd' 'gnupg')
 # The pet and the shell change together (see the top): a shell from before the
 # pet's own program still draws a pet. From this build the shell no longer
 # does, and conflicts with an older version of this package in turn.
@@ -185,6 +192,14 @@ package() {
     # every package's drop-in from hyprland.d (the shell's is 50-).
     install -Dm644 "$startdir/../hyprnux-pet/dist/hyprnux-pets.lua" "$pkgdir/usr/share/hyprnux/hyprland.d/60-hyprnux-pets.lua"
     _check_package
+
+    # Last, once the page and its catalogs are in $pkgdir: its attestation, and
+    # its signature put back from build/attestations/ when the page digest is
+    # signed already. It never asks and never signs; without
+    # scripts/build-package.sh --sign-key it fails the package, since a version
+    # 1 page of org.hyprnux.pets would stay locked on every computer.
+    "$startdir/../../scripts/settings-pages-hook.sh" "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-pets
 }
 
 # The debug channel is a dev build's: no unit of a package's build, whatever
@@ -257,7 +272,10 @@ _pet_check_build() {
 # no setuid or setgid bit; nothing here sets a capability), the unit (644)
 # and its link. No pack either: the pack's package owns
 # /usr/share/hyprnux/pets, and a file both shipped would stop pacman. The
-# unit runs the pet and nothing else: no other Exec line, no User=.
+# unit runs the pet and nothing else: no other Exec line, no User=. The page's
+# attestation and signature (pets.json.att, pets.json.att.sig, 644) are data
+# too: the hook writes them after this check, and a repackaging (makepkg -R)
+# runs this check again with them there.
 _check_package() {
     local found want unit="$pkgdir/usr/lib/systemd/user/hyprnux-pet.service" lines
     found=$(cd "$pkgdir" && find . ! -type d ! \( -type f -perm 644 -path './usr/share/*' \) -printf '%m %y %p\n' | LC_ALL=C sort)
