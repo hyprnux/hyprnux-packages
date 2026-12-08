@@ -26,9 +26,9 @@ unset _d
 # It lists the packages whose update makes Hyprnux's tooling rebuild this one.
 # hyprnux-rebuild-with: hyprland aquamarine
 pkgname=hyprsnapedge
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
-_tag_commit=b9e9ac89432e4f29a0ba10ee803614293a3abb88 # v0.1.0
+_tag_commit=faf6ece2aa54c0366d77677fbe8b106f1a696f73 # v0.1.1
 pkgdesc="Snap zone of a dragged window for Hyprland, so a shell can preview where it would land"
 arch=('x86_64')
 url="https://github.com/hyprnux/hyprsnapedge"
