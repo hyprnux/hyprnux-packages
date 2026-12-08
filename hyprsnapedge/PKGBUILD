@@ -28,7 +28,7 @@ unset _d
 pkgname=hyprsnapedge
 pkgver=0.1.0
 pkgrel=1
-_tag_commit=0f488a68aafcb86acba887b5545ba31c878d299c # v0.1.0
+_tag_commit=b9e9ac89432e4f29a0ba10ee803614293a3abb88 # v0.1.0
 pkgdesc="Snap zone of a dragged window for Hyprland, so a shell can preview where it would land"
 arch=('x86_64')
 url="https://github.com/hyprnux/hyprsnapedge"
