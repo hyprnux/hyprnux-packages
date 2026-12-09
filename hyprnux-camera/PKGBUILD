@@ -1,0 +1,330 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Based on Arch Linux's libcamera 0.7.2-4 PKGBUILD (git tag 0.7.2-4, commit
+# ae31dca61cfa72046048bd85923d78c231d3ac11 of the Arch package repository),
+# whose maintainers are:
+#   David Runge <dvzrv@archlinux.org>
+#   Carl Smedstad <carsme@archlinux.org>
+#
+# libcamera 0.7.2 with eleven Hyprnux patches on the GPU software ISP and the
+# simple pipeline, built with Arch's meson options. README.md has the
+# reasons, every patch with its sha256, every change from Arch's PKGBUILD,
+# how to build and how to check.
+#
+# Hyprnux: ONE package, not Arch's split. hyprnux-camera holds the
+# libraries, the signed IPA modules and their proxies, libcamera's own tuning
+# files, libcamerify, v4l2-compat.so and the tools cam and
+# libcamera-bug-report.
+# Why: Hyprnux is not a libcamera distribution. It ships libcamera for its
+# own camera stack, which needs the library and the IPA modules together
+# (the modules are signed with a key made at build time, so they only match
+# the library of the same build). qcam (Qt), lc-compliance (gtest), the
+# GStreamer plugin, the documentation and the Python bindings are not built:
+# nothing in the Hyprnux camera stack needs them.
+#
+# The settings around this library (tuning per sensor, the WirePlumber
+# drop-in, the browser defaults) are hyprnux-camera-tuning: they change
+# often and build in a second, this library is a long build made rarely.
+# Up to 20261115-1, hyprnux-camera held those settings: pkgver stays the
+# build date (20261115-2 was the first library) and pkgrel counts the
+# releases of one day. _lcver is libcamera's version.
+#
+# It stands in for Arch's libcamera, libcamera-ipa and libcamera-tools
+# (provides and conflicts), and conflicts with gst-plugin-libcamera (see
+# conflicts=() below), so that pacman offers to remove the split packages.
+#
+# The body keeps Arch's layout (two-space indent) so that a diff against
+# Arch's PKGBUILD shows the changes, each marked "Hyprnux:".
+
+pkgname=hyprnux-camera
+pkgver=20261116
+pkgrel=3
+# Hyprnux: libcamera's version, where Arch uses $pkgver.
+_lcver=0.7.2
+pkgdesc="Hyprnux camera stack: libcamera 0.7.2 with the Hyprnux GPU software ISP fixes, its signed IPA modules and cam"
+arch=(x86_64)
+url="https://libcamera.org/"
+_url=https://git.libcamera.org/libcamera/libcamera.git
+# Hyprnux: the licenses of Arch's libcamera, libcamera-ipa and
+# libcamera-tools together.
+license=(
+  Apache-2.0
+  BSD-2-Clause
+  CC-BY-SA-4.0
+  CC0-1.0
+  'GPL-2.0-only WITH Linux-syscall-note'
+  GPL-2.0-or-later
+  LGPL-2.1-or-later
+  'GPL-2.0-or-later WITH Linux-syscall-note OR BSD-3-Clause'
+  'GPL-2.0-or-later WITH Linux-syscall-note OR MIT'
+)
+# Hyprnux: the depends of Arch's libcamera, libcamera-ipa and libcamera-tools
+# together, without the packages of the split themselves, without qt6-base
+# (qcam) and without gtest (lc-compliance).
+depends=(
+  glibc
+  gnutls
+  libdrm
+  libelf
+  libevent libevent-2.1.so libevent_pthreads-2.1.so
+  libgcc
+  libglvnd
+  libjpeg-turbo libjpeg.so
+  libstdc++
+  libtiff libtiff.so
+  libunwind
+  libyaml
+  libyuv
+  sdl2
+  sh
+  systemd-libs libudev.so
+)
+# Hyprnux: Arch's names of the parts this package holds, at libcamera's
+# version ($_lcver), and Arch's two sonames. Not gst-plugin-libcamera: the
+# plugin is not shipped, so providing its name would wrongly satisfy what
+# depends on it.
+provides=(
+  libcamera=$_lcver
+  libcamera-ipa=$_lcver
+  libcamera-tools=$_lcver
+  libcamera.so
+  libcamera-base.so
+)
+# Hyprnux: every package of the split, so that installing this one removes
+# them. gst-plugin-libcamera too: the GStreamer plugin is not shipped, and an
+# installed one is built against another build and depends on the earlier
+# library package by its name, so pacman must offer to remove it. No
+# replaces=(): whether this package takes the place of Arch's libcamera on
+# its own is not decided.
+conflicts=(
+  libcamera
+  libcamera-ipa
+  libcamera-tools
+  gst-plugin-libcamera
+)
+# Hyprnux: our checkout folder and Arch's file names keep the name libcamera.
+_srcname=libcamera
+# Hyprnux: Arch's list without doxygen, graphviz, python-sphinx,
+# python-sphinx-book-theme, python-sphinxcontrib-doxylink and texlive-core
+# (the documentation), pybind11 (the Python bindings), qt6-base and qt6-tools
+# (qcam), gtest (lc-compliance), glib2 and gst-plugins-base (the GStreamer
+# plugin). All of them are off in build().
+makedepends=(
+  cmake
+  git
+  libdrm
+  libgcc
+  libjpeg-turbo
+  libstdc++
+  libtiff
+  libyaml
+  libyuv
+  meson
+  python-jinja
+  python-ply
+  python-pyyaml
+  sdl2
+  systemd
+)
+# Hyprnux: our eleven patches, applied in this order after Arch's patch.
+_patches=(
+  0001-libcamera-camera_sensor_properties-Add-OmniVision-OV.patch
+  0002-test-software_isp-Add-a-GPU-debayer-test-on-syntheti.patch
+  0003-libcamera-software_isp-debayer_egl-Average-the-footp.patch
+  0004-libcamera-software_isp-debayer_egl-Average-even-bloc.patch
+  0005-libcamera-software_isp-debayer_egl-Centre-the-croppe.patch
+  0006-test-software_isp-Check-the-read-area-and-the-statis.patch
+  0007-libcamera-software_isp-debayer_egl-Add-an-optional-d.patch
+  0008-libcamera-software_isp-Add-an-optional-temporal-deno.patch
+  0009-libcamera-software_isp-Read-the-ISP-settings-file-at.patch
+  0010-libcamera-pipeline-simple-Publish-FrameDurationLimit.patch
+  0011-libcamera-pipeline-simple-Read-a-floor-of-the-proces.patch
+)
+source=(
+  "git+$_url#tag=v$_lcver"
+  "$_srcname-fix-python3.14-macro-redefinition.patch"
+  "${_patches[@]}"
+)
+# The first two sums of each list are Arch's, unchanged.
+sha512sums=('a5656356617a01a7e8feb535380869d38b7c58139c7f99385af355629d3e1927bbd8847f7bec755c753c72f6b065df76de53c15f9af2e5901e83e7a144a2ddcd'
+            '8b54cbdf6ed767ae8d52a14480a4653f4f3a1c2187c4ccf7ceb65eaa60c819cce514122591d6e0c2dfc39d7482739f8fdd4090dbaf63701445510eefc88fb19f'
+            'a63247e1c02ecdee44a7c88a97a5d0f13134598457caae41a568e882ebcfe5facbeff01f586fbf86fe2db40fe034111060a97c4b0583caca709b423cea5a9506'
+            'b1ced49595f87c74076ddc4d142b047669986be19e3906bac52a073ba7afbad46c12ba03c924a6e978a1cdfc7993786884c6e0782e994dec235ed26ae71816cf'
+            'eb574ea50e665d01e897d9d2985735595d49b8a9fe6f872e6b43640de021b4cdfccd1a390aa8298d289905a5f456a3a6c98effe2174a209bfbf8a8a1dfcad288'
+            '6dc40b2ff8ddbdce51b6ec272da2f4b097a6cb52ff99a6fb0a4a64f8add858804a0fde9aff77f39eb9ea6734aaf5ce2534d16d02ae9aec47ae6ca20725b7e251'
+            '2903f1057e2162330cfa9cf6662927a80dea7057891540fe921b67885315642b574bebf807a00244fb172a60b17e40a0637f2fac1a59ad3d147e5e4736ced68f'
+            '018a9de9c9ed1ad8bbc3693eb53a275d7402eda9a646dc2f6d12f124d3eba4464ce1c38cadc93ad09b63521061547959e758609a99e821ecb0f4cb8753794e09'
+            '27d7172d6f4a69b214782339f77bb315b76b2a4f76cf617a9e6dbca8a33dfc49be711a44695859b5847396932953f81a401358dc108f2549ff82326bcd422473'
+            '6a7596d16067141c63986fbe1b08740086c34105ecc5461182833ee8e171dc2481d872de8e110232a183afc5cc256b29cb5bc24a3f7861fc7f681890a1e5fa01'
+            '9310c121fddc877d773af2c7a2a44deb53b991d22a58f96b70a5bcee4bae373c446ec87805635eccacc83441510e44894ec68b234f16900f564b0fed205544c3'
+            '7cfec9616166f030a164337ae0a2ede85dce4097c4f0e330e624582987167abcb2ab9163061faa07ba4d1d9a1a0222a9c87c6974228afa34fae308bbeae0f724'
+            '48145d8fe80d566a42e259b038b34973576268eaa7f7edeec72e10c30f4079d21f4ca37c2a2aba56eb8e63404dbebf1651631307d260cee34fffca2c49105328')
+b2sums=('1dbd3f78f8d9a2484331798b18b871d7585b5928988e91d586366049d85e3f126e7cfc58494400e69feeec99a77894252d582f0d8f183508e5d1b8220e70f3d5'
+        '4a0e24feed22d32b83b0ec49c9a7616b77deb26cae82c17a38b54a81a0468e982852147bc2d5e3b611ba014ddbd7647acfe2e68591542420da73945ba1c0d6c2'
+        'af3ee1b4298517079bd7e7248ce4f3a38b030627b97bf11e9667dba09f038d115f2eccdddd60b7be604340fedcc60f27cc890645d884bb09db73221b0f7b16cd'
+        '6f5c8afffa548d05199504b16419f1f84265aa39455e7ab9b06dc71ef891520946af3352503e278f61d3526dfeb48b56e49324efe318802265179f6f57b885bb'
+        '315c332b5d3a53ff704fafc9247d531e42faa2a2e5d30977ddd293fad62b86fa8579b953e8bcd5d2124e0a18fddbe1c33c4cfbfcfe2f2f48137c1ca9b0e391f9'
+        '3ddce1476738ca6da75d9c0c83982b5730a93f5a20ee6ea001017354c949d2fe30db07f568d28dad9601ae1dfe974892e9d5de6db4267c01ca044be54bbf6b98'
+        '1660f593cabe344a95858dc0f67a7fae453f90bfd25a17c2cba6e420fdfe17ac3c9c80107e58a17b64a83f94d9957d7f58edcb9df08af0b54f0ce348b2bf38e9'
+        '37696abfdde0efe8ad5ca313f8ca815ab3be9bc3efd6996bce80aad5924e8789345a69ee03f32e5a53a8c25a798071184b81538014dadd6b831f15ee97c141bd'
+        '3dbe5796b3797b441b22985cf78de2c947281a5da2b34e7fd11a8f77b0b061fba88c51fb35c2445b06af3f8ee01c8774c0c7e03293a56653c8e0ab660eb399df'
+        '030389d1744cf0f523927d4e515a1b6ee82285a5edf51cb3c53ab895feb8c9c668b7c3948cbb70d63f71ca989c643489d22ae6d975a61c93dcff0c2299b90455'
+        '7d5d06a96815d8874c0e5e23bc9af102ecae4f9dd06df71851425e108d37da0921486e4f99eafd58be113aa98ac10a1ae25c1a19503540fc48af70a6362e4efc'
+        '8f3ba7c357ef9d2fee6d98d7eb460e2e778d349438a88196fcc1c97199ebe3048068343a62a22db58ac6d36b1a9f332e9cf33d36d068b49e9ee486735876c108'
+        'be9558a1ffa2d1b03cb46633924f565abaa6ff105a7c1e061221efe3b84a923597efd640e0cc3951238fbb4c7e18e320859c23000945685a6bde31c68fb5b80b')
+
+prepare() {
+  cd $_srcname
+  # Hyprnux: "$srcdir/" where Arch climbs with "../": the package cache
+  # cannot resolve a climb followed by a variable (pkg-inputs.awk).
+  patch -Np1 < "$srcdir/$_srcname-fix-python3.14-macro-redefinition.patch"
+
+  # Hyprnux: our patches, in order; the first that does not apply stops the
+  # build.
+  local _p
+  for _p in "${_patches[@]}"; do
+    echo "Applying $_p"
+    patch -Np1 < "$srcdir/$_p" || {
+      echo "==> ERROR: $_p does not apply" >&2
+      return 1
+    }
+  done
+
+  # add version, so that utils/gen-version.sh may rely on it
+  # Hyprnux: libcamera's version with a "+hyprnux<pkgver>.<pkgrel>" suffix.
+  # meson.build keeps only what is before the "+" for the version and the
+  # soname (libcamera_version = libcamera_git_version.split('+')[0]), so the
+  # soname stays libcamera.so.0.7; the suffix only shows in the version
+  # string the library reports.
+  printf "%s\n" "$_lcver+hyprnux$pkgver.$pkgrel" > .tarball-version
+}
+
+build() {
+  # Hyprnux: Arch's options, plus documentation, Python bindings, qcam,
+  # lc-compliance and the GStreamer plugin off: their build dependencies are
+  # not taken (see makedepends). Pipelines and IPA modules are meson's
+  # defaults, as for Arch.
+  local meson_options=(
+    -D v4l2=enabled
+    -D tracing=disabled
+    -D test=true
+    -D documentation=disabled
+    -D pycamera=disabled
+    -D qcam=disabled
+    -D lc-compliance=disabled
+    -D gstreamer=disabled
+  )
+
+  # Hyprnux: set up only once, so that `makepkg -e` resumes the build.
+  [[ -d build ]] || arch-meson $_srcname build "${meson_options[@]}"
+  meson compile -C build
+}
+
+check() {
+  # Hyprnux: a closed list of tests, each run by its exact name, and nothing
+  # else. Arch's check() left tests out by the third field of `meson test
+  # --list`; with meson 1.12 that field is "libcamera:<name>", so it left
+  # nothing out and would run the tests that open the cameras of the machine
+  # that builds (v4l2_compat_test, the camera, media_device and v4l2_*
+  # suites).
+  # README.md says why each test is here and how to add one.
+  local _tests=(
+    libcamera:softisp-settings
+    libcamera:softisp-gpu-debayer
+  )
+  local _list _t _n
+  if (( ${#_tests[@]} == 0 )); then
+    echo "==> ERROR: check(): empty test list (meson test would run every test)" >&2
+    return 1
+  fi
+  # Each name must be on exactly one line of the real list, before any test
+  # runs. A line of --list is "<suite> - <project>:<name>", or
+  # "<project>:<name>" without a suite: its last " - " field is compared
+  # with the name as a whole line (grep -cxF), never as a part of it.
+  _list=$(meson test -C build --no-rebuild --list) || {
+    echo "==> ERROR: check(): meson test --list failed; no test was run" >&2
+    return 1
+  }
+  for _t in "${_tests[@]}"; do
+    if [[ ! $_t =~ ^libcamera:[A-Za-z0-9_-]+$ ]]; then
+      echo "==> ERROR: check(): $_t is not libcamera:<name>; no test was run" >&2
+      return 1
+    fi
+    _n=$(awk -F' - ' '{print $NF}' <<< "$_list" | grep -cxF -- "$_t" || true)
+    if [[ $_n == 0 ]]; then
+      echo "==> ERROR: check(): test $_t is missing from meson test --list; no test was run" >&2
+      return 1
+    elif [[ $_n != 1 ]]; then
+      echo "==> ERROR: check(): test $_t is on $_n lines of meson test --list, not 1; no test was run" >&2
+      return 1
+    fi
+  done
+  # The GPU test takes Mesa's EGL, as the camera stack does (the WirePlumber
+  # drop-in of hyprnux-camera-tuning): with NVIDIA's EGL first, its buffers
+  # do not match. No shader cache is written in ~.
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  MESA_SHADER_CACHE_DISABLE=true \
+    meson test -C build --no-rebuild --print-errorlogs "${_tests[@]}"
+}
+
+package() {
+  # meson install also signs the IPA modules it installs
+  # (src/ipa/ipa-sign-install.sh), with the key made by this build.
+  meson install -C build --destdir "$pkgdir"
+  # Hyprnux: the license files of Arch's three packages, in one folder.
+  install -vDm 644 $_srcname/LICENSES/{BSD-2-Clause,BSD-3-Clause,Linux-syscall-note,MIT}.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+
+  # Hyprnux: what is not built must not be there.
+  local _f
+  for _f in usr/bin/qcam usr/bin/lc-compliance usr/lib/gstreamer-1.0 usr/share/doc usr/lib/python3*; do
+    if [[ -e $pkgdir/$_f ]]; then
+      echo "==> ERROR: $_f is in the package" >&2
+      return 1
+    fi
+  done
+
+  # Arch's libcamera-ipa step: strip, then sign, the libraries of
+  # usr/lib/libcamera (v4l2-compat.so).
+  # stripping requires re-signing of IPA libs, so we do it manually
+  local _key
+  _key="$(find build -type f -iname "*ipa-priv-key.pem")"
+  strip "$pkgdir"/usr/lib/libcamera/*.so
+  for _lib in "$pkgdir"/usr/lib/libcamera/*.so; do
+    $_srcname/src/ipa/ipa-sign.sh "$_key" "$_lib" "$_lib.sign"
+  done
+
+  # Hyprnux: each IPA module must carry a valid signature for the library of
+  # this build (upstream's ipa_verify, built but not installed).
+  local _m
+  for _m in "$pkgdir"/usr/lib/libcamera/ipa/*.so; do
+    [[ -f $_m.sign ]] || { echo "==> ERROR: no ${_m##*/}.sign" >&2; return 1; }
+    build/src/apps/ipa-verify/ipa_verify "$_m" || return 1
+  done
+
+  # Hyprnux: Arch's libcamera-ipa has options=(!strip), so that makepkg's
+  # strip does not change the signed files. A single package keeps makepkg's
+  # strip (and the -debug package) for everything else: makepkg strips only
+  # the files the owner can write (find -perm -u+w in
+  # /usr/share/makepkg/tidy/50-strip.sh), so the signed files lose their
+  # write bit (mode 0555). The IPA modules then stay unstripped, as in Arch's
+  # libcamera-ipa. Their sha256 goes to signed-files.sha256 in $srcdir, to
+  # compare with the built package.
+  chmod a-w "$pkgdir"/usr/lib/libcamera/ipa/*.so "$pkgdir"/usr/lib/libcamera/*.so
+  (
+    cd "$pkgdir"
+    sha256sum usr/lib/libcamera/ipa/*.so usr/lib/libcamera/*.so
+  ) >| "$srcdir/signed-files.sha256"
+}

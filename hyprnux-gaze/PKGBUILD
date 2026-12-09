@@ -1,0 +1,241 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: README.md -- documentation, never installed
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Face authentication (Gaze): the gazed daemon, the gaze command and the
+# pam_gaze module, built from Gaze's source at a pinned commit with the
+# Hyprnux patches (patches/), plus the weights gazed loads. Not built: the
+# Gaze window (gaze-gui) and pam_gaze_grosshack; not shipped: upstream's
+# install scripts, which write PAM stacks.
+#
+# The package changes no PAM stack. Only hyprnux-login's own services name
+# pam_gaze; check() and tests/pam-guard.sh fail if pam_gaze or pam_u2f
+# reaches sudo, polkit-1, su, login or system-auth.
+#
+# gazed is built without model-download: no HTTP client, no download. It loads
+# the weights this package installs in /usr/share/gaze/models, read-only, and
+# only when their sha256 is the one pinned in its code; package() checks the
+# same sums. The unit stays disabled (80-hyprnux-gaze.preset).
+#
+# When Gaze updates: move _commit, set pkgver from `git describe`, rebase
+# the patches, and take the model sums from crates/gazed/src/models.rs.
+#
+# package() bounds opencv to the minor version it is built with: prerelease-bump
+# builds this package again each time Arch moves opencv (the line below).
+# hyprnux-rebuild-with: opencv
+pkgname=hyprnux-gaze
+pkgver=0.5.1.r7.gbb56b3c
+pkgrel=19
+_commit=bb56b3c1c55c37cf00684cb651a45f2511dcc3b3 # v0.5.1-7-gbb56b3c
+pkgdesc="Face authentication for Hyprnux: Gaze daemon, command and PAM module, IR only"
+arch=('x86_64')
+url="https://hyprnux.org"
+# Gaze is GPL-3.0-or-later; the weights: NOTICE.
+license=('GPL-3.0-or-later' 'Apache-2.0' 'MIT' 'LicenseRef-InsightFace-commercial')
+# opencv gets its bounds in package(), from the version built against.
+depends=(
+    'dbus'
+    'glib2'
+    'glibc'
+    'libgcc'
+    'libstdc++'
+    'gst-plugins-base'
+    'gst-plugins-base-libs'
+    'gst-plugins-good'
+    'gstreamer'
+    # The CPU package by name: pacman asks no provider question, the models run on CPU.
+    'onnxruntime-cpu'
+    'opencv'
+    'pam'
+    'polkit'
+    'systemd'
+    'tpm2-tss'
+)
+makedepends=('cargo' 'clang' 'git' 'pkgconf')
+checkdepends=('onnxruntime-cpu')
+provides=('gaze')
+conflicts=('gaze' 'gaze-git')
+backup=(etc/gaze/config.toml)
+# The cc crate's objects under makepkg's -flto=auto do not link with rustc.
+options=('!lto' '!debug')
+source=("gaze::git+https://github.com/GunduLabs/gaze.git#commit=$_commit"
+        0001-fix-gazed-require-an-admin-action-to-touch-another-a.patch
+        0002-feat-gazed-build-without-model-downloads.patch
+        0003-feat-packaging-Hyprnux-IR-only-config-with-the-IR-an.patch
+        0004-feat-gazed-keep-templates-encrypted-on-machines-with.patch
+        0005-docs-packaging-the-IR-frame-reaches-the-models-at-48.patch
+        0006-feat-packaging-Hyprnux-unit-opens-only-V4L2-and-TPM-.patch
+        0007-feat-packaging-Hyprnux-unit-reads-run-user-read-only.patch
+        0008-feat-ir-emitter-on-a-V4L2-sub-device-control-IR-node.patch
+        0009-feat-config-read-etc-gaze-config.d-.toml-drop-ins-ov.patch
+        0010-feat-ir-read-Y10-Y16-IR-nodes-directly-over-V4L2-hol.patch
+        0011-fix-ir-warn-not-error-when-sensor-controls-cannot-be.patch
+        0012-fix-ir-wait-for-a-busy-IR-node-with-the-emitter-off-.patch
+        # The weights, under the names gazed pins.
+        "buffalo_sc.zip::https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip"
+        "minifasnet_v2.onnx::https://huggingface.co/garciafido/minifasnet-v2-anti-spoofing-onnx/resolve/main/minifasnet_v2.onnx"
+        "flir_ir_liveness.onnx::https://modelscope.cn/api/v1/models/iic/cv_manual_face-liveness_flir/repo?Revision=2553744d053a9b2046421e1e7b7e9acac18cace6&FilePath=model.onnx"
+        "open_closed_eye.onnx::https://storage.openvinotoolkit.org/repositories/open_model_zoo/public/2022.1/open-closed-eye-0001/open_closed_eye.onnx"
+        NOTICE
+        50-hyprnux-gaze.rules
+        80-hyprnux-gaze.preset
+        pam-guard.sh)
+noextract=('buffalo_sc.zip')
+# The git source's sum is makepkg's own over that commit's tree (makepkg -g).
+sha256sums=('e9539dfb9ecc1a4e22ab5ce8149526417e666f4b45af5ed6a98d95a10be5e9f7'
+            '584edd7cb7e26e3ee8800b05f26081a6b93795d4d24cc11ba6194893eda9be4a'
+            '1514fcceba23b44115aa9e727f7513d7bacf89fff972c2c5030db946167193b0'
+            'b26a423b6c92a8fec1f88ef175ab36cb05740f72874292487eb71cbd549e2efa'
+            '03d0e9b1df0f03342bdb0fd892dbed570077649401cfd2c81ba248495f3687ff'
+            '8f7fd95077a872fd078ced759c605d23012bec7fe9292b41eaf3c889799fce87'
+            'c015a370bdbf7cee0280bde4f7c847abbddeb853679ff89614aa23c4e3b82231'
+            'a94a8807092cebd37c88178443b08b6926ea36f4a67439da7b24086b47e886dc'
+            '53ac37cdde75f0b03fac8b77e41d36a2677e7b0f83368397c827892e4dd56e6d'
+            '0fb6fde08ae72248f1a09ef5c8a4500cdfc9e1ca261ca0370218f4f3251df321'
+            '6c43f8d5b4a49f023383259364992599e8c4b5e5573242e6dcdb19422a6f6fd9'
+            'cbe9afb6f765b796454c692a85df15d8f0b37d54da98656c83cbe526950e73bd'
+            '4978ec4d12525e5d6ba6ba63d8efc8eb892f4fa24cf8938752dbc59681577cf3'
+            '57d31b56b6ffa911c8a73cfc1707c73cab76efe7f13b675a05223bf42de47c72'
+            'd7b3cd9ba8a7ceb13baa8c4720902e27ca3112eff52f926c08804af6b6eecc7b'
+            'df80cea7228b92562692e56aac965d35766c77399159798c552fb3c77b410c72'
+            '4daa100034482525a26c9afb9297c16580a531189e66e3d2b2ac7d32becfd593'
+            'fab3323c60c793a89990267086a6531c7c47622b354fa3fbf98f3bd26025d422'
+            '10f344e27dcabfc8dae20dc48d1a7b8dd12e83635bc12149d51f263c7d90399f'
+            '59b6dc9095aaf220ee0e8d49ddf30200a25f571e7441f04b623236c9a4636b2b'
+            '2c64af2608d24d95827e00b69490f9de104baa718feddff82a38297f29a425b3')
+
+# The two weights the "medium" level loads; buffalo_sc.zip holds them.
+_insightface=(det_500m.onnx w600k_mbf.onnx)
+_models=("${_insightface[@]}" minifasnet_v2.onnx flir_ir_liveness.onnx open_closed_eye.onnx)
+
+prepare() {
+    cd gaze
+    local p
+    for p in "$srcdir"/0*.patch; do
+        patch --forward --no-backup-if-mismatch -p1 < "$p"
+    done
+    # Only the two weights, without the archive's folders.
+    bsdtar -xf "$srcdir/buffalo_sc.zip" -C "$srcdir" -s '|.*/||' "${_insightface[@]/#/*}"
+    # Crates fetched once, against the committed Cargo.lock; every later
+    # cargo run is offline.
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd gaze
+    export CARGO_TARGET_DIR="$srcdir/target" CARGO_NET_OFFLINE=true
+    # No build folder in the binaries' panic messages.
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/$pkgname"
+    # Arch ships OpenCV 5, which the opencv crate only finds by this name.
+    export OPENCV_PKGCONFIG_NAME=opencv5
+    # One cargo run per program, so no crate's features reach another.
+    cargo build --frozen --release -p gazed --no-default-features
+    cargo build --frozen --release -p gaze-cli -p pam-gaze
+}
+
+check() {
+    cd gaze
+    export CARGO_TARGET_DIR="$srcdir/target-check" CARGO_NET_OFFLINE=true
+    export OPENCV_PKGCONFIG_NAME=opencv5 GAZE_CPU_ORT_PATH=/usr/lib/libonnxruntime.so
+    # The tests that need the system bus or a TPM are skipped; the Hyprnux
+    # unit, config and model checks all run.
+    cargo test --frozen --release -p gazed --no-default-features -- \
+        --skip system_bus_is_reused_across_calls
+    cargo test --frozen --release -p gaze-core --lib -- \
+        --skip system_bus_address_ignores_caller_environment --skip gaze_proxy_
+    # The direct V4L2 IR capture and its media-controller setup.
+    cargo test --frozen --release -p gaze-vision --lib -- camera::
+    scripts/check-pam-link.sh "$srcdir/target/release/libpam_gaze.so"
+    # The test build is not packaged; its disk goes back.
+    rm -rf -- "$CARGO_TARGET_DIR"
+}
+
+_fail() {
+    printf '==> ERROR: %s\n' "$*" >&2
+    return 1
+}
+
+# _pinned <file>: the sha256 gazed pins for that weight, read from its code.
+_pinned() {
+    local constant
+    case $1 in
+        det_500m.onnx) constant=DET_500M_SHA256 ;;
+        w600k_mbf.onnx) constant=W600K_MBF_SHA256 ;;
+        minifasnet_v2.onnx) constant=LIVENESS_MODEL_SHA256 ;;
+        flir_ir_liveness.onnx) constant=IR_LIVENESS_MODEL_SHA256 ;;
+        open_closed_eye.onnx) constant=EYE_STATE_MODEL_SHA256 ;;
+        *) return 1 ;;
+    esac
+    tr -d '\n' < "$srcdir/gaze/crates/gazed/src/models.rs" \
+        | grep -oE "const $constant: &str = *\"[0-9a-f]{64}\"" \
+        | grep -oE '[0-9a-f]{64}'
+}
+
+package() {
+    cd gaze
+    local release="$srcdir/target/release" model want got
+
+    # gazed has no network client and reads the packaged tree only.
+    if strings -a "$release/gazed" | grep -qE 'ureq|rustls|huggingface\.co|modelscope\.cn'; then
+        _fail "gazed holds network or download code" || return 1
+    fi
+    strings -a "$release/gazed" | grep -qF /usr/share/gaze/models \
+        || _fail "gazed does not read /usr/share/gaze/models" || return 1
+
+    # opencv changes its sonames each minor release: bound the dependency to
+    # the minor version gazed links.
+    local ocv
+    ocv=$(pacman -Q opencv | awk '{print $2}')
+    ocv=${ocv%%-*}
+    ocv=${ocv#*:}
+    local major=${ocv%%.*} rest=${ocv#*.} dep
+    local minor=${rest%%.*}
+    local -a bounded=()
+    for dep in "${depends[@]}"; do
+        [[ $dep == opencv ]] || bounded+=("$dep")
+    done
+    depends=("${bounded[@]}" "opencv>=$major.$minor" "opencv<$major.$((minor + 1))")
+
+    install -Dm755 "$release/gazed" "$pkgdir/usr/bin/gazed"
+    install -Dm755 "$release/gaze" "$pkgdir/usr/bin/gaze"
+    install -Dm755 "$release/libpam_gaze.so" "$pkgdir/usr/lib/security/pam_gaze.so"
+
+    install -Dm644 packaging/hyprnux/config.toml "$pkgdir/etc/gaze/config.toml"
+    install -Dm644 packaging/hyprnux/gazed.service "$pkgdir/usr/lib/systemd/system/gazed.service"
+    install -Dm644 packaging/config/com.gundulabs.Gaze.conf \
+        "$pkgdir/usr/share/dbus-1/system.d/com.gundulabs.Gaze.conf"
+    install -Dm644 packaging/config/com.gundulabs.gaze.policy \
+        "$pkgdir/usr/share/polkit-1/actions/com.gundulabs.gaze.policy"
+    install -Dm644 "$srcdir/50-hyprnux-gaze.rules" "$pkgdir/usr/share/polkit-1/rules.d/50-hyprnux-gaze.rules"
+    install -Dm644 "$srcdir/80-hyprnux-gaze.preset" \
+        "$pkgdir/usr/lib/systemd/system-preset/80-hyprnux-gaze.preset"
+
+    # Root's, 0644 in a 0755 tree: gazed refuses any other owner or mode.
+    install -dm755 "$pkgdir/usr/share/gaze/models"
+    for model in "${_models[@]}"; do
+        want=$(_pinned "$model") || _fail "no sum pinned for $model in models.rs" || return 1
+        got=$(sha256sum < "$srcdir/$model" | cut -d' ' -f1)
+        [[ $got == "$want" ]] || _fail "$model: sha256 $got, gazed pins $want" || return 1
+        install -m644 "$srcdir/$model" "$pkgdir/usr/share/gaze/models/$model"
+    done
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 "$srcdir/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+
+    # No PAM stack in the package, and none it could reach.
+    [[ ! -e $pkgdir/etc/pam.d && ! -e $pkgdir/usr/lib/pam.d ]] \
+        || _fail "the package ships a PAM stack" || return 1
+    bash "$srcdir/pam-guard.sh" "$pkgdir"
+}

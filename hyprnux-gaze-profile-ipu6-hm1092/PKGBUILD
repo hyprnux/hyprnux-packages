@@ -1,0 +1,63 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: README.md -- documentation, never installed
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Face authentication on a laptop IR camera made of an Intel IPU6 capture and
+# a Himax hm1092 sensor: one gazed drop-in, /etc/gaze/config.d/50-ipu6-hm1092.toml,
+# that names the IR capture node and the emitter's sub-device by entity name,
+# turns the emitter on and lengthens the sensor exposure; the frames arrive
+# upright with the fixed driver. gazed merges it over /etc/gaze/config.toml,
+# which stays the owner's. README.md has the reasons, the measures and when to
+# drop it.
+#
+# The package does not enable gazed. The face-ipu6-hm1092 droplet installs it
+# with hyprnux-gaze and leaves gazed disabled; the manual route, as root, is
+#   pacman -U hyprnux-gaze-*.pkg.tar.zst hyprnux-gaze-profile-ipu6-hm1092-*.pkg.tar.zst && systemctl enable --now gazed.service
+pkgname=hyprnux-gaze-profile-ipu6-hm1092
+pkgver=1.0.0
+pkgrel=2
+epoch=1
+pkgdesc="Gaze face authentication settings for the Intel IPU6 + hm1092 IR camera: emitter, exposure, IR node and frame rotation"
+arch=('any')
+url="https://hyprnux.org"
+license=('CC0-1.0')
+# hyprnux-gaze's gazed reads /etc/gaze/config.d (patch 0009), drives an
+# emitter on a V4L2 sub-device control and turns IR frames (patch 0008), reads
+# the Y10 IR node directly and sets cameras.ir_sensor_controls (patch 0010).
+depends=('hyprnux-gaze>=0.5.1.r7.gbb56b3c-16' 'hyprnux-camera-ir-dkms>=20261116-1')
+backup=('etc/gaze/config.d/50-ipu6-hm1092.toml')
+source=('50-ipu6-hm1092.toml')
+sha256sums=('e2514dd219ad8ba685070c78b47329504f179c97eef79899f60718217b3551b3')
+
+check() {
+    # The seven settings, each once, under [cameras] (the only table).
+    local file=$srcdir/50-ipu6-hm1092.toml key
+    [[ $(grep -c '^\[' "$file") == 1 ]] && grep -qx '\[cameras\]' "$file"
+    for key in 'ir = "name:Intel IPU6 ISYS Capture 8"' 'emitter_enabled = true' \
+        'ir_emitter_device = "name:hm1092"' 'ir_emitter_control = "illuminator_1"' \
+        'ir_rotation = 0' 'ir_mirror = false' 'ir_sensor_controls = ["exposure=720"]'; do
+        if [[ $(grep -cxF -- "$key" "$file") != 1 ]]; then
+            printf '==> ERROR: %s\n' "50-ipu6-hm1092.toml: want one line '$key'" >&2
+            return 1
+        fi
+    done
+}
+
+package() {
+    # Root's, 0644 in a 0755 folder: gazed reads only drop-ins that group and
+    # others cannot write.
+    install -dm755 "$pkgdir/etc/gaze/config.d"
+    install -m644 50-ipu6-hm1092.toml "$pkgdir/etc/gaze/config.d/50-ipu6-hm1092.toml"
+}

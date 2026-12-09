@@ -1,0 +1,291 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# The Hyprnux camera stack, built from this folder (a Cargo workspace):
+# - hyprnux-camera-stack: the daemon. It drives the Intel IPU6 camera and
+#   runs the image processing and the 3A loops on the Intel GPU (Vulkan
+#   compute).
+# - hyprnux-camera-stack-relay: the per-user relay that publishes the camera
+#   in PipeWire as "Hyprnux Camera".
+# - hyprnux-camera-stack-tool: settings checks (`settings --check FILE`),
+#   the Camera page's provider (`settings provider`) and the benches.
+# - hyprnux-camera-stack-preview: the preview window the Camera page's Open
+#   preview button runs (Python, GTK 4, GStreamer): the colour picture from
+#   the relay's PipeWire node, and the infrared sensor read directly (V4L2).
+# - The Camera page of Settings (settings.d/), a version 1 page of
+#   org.hyprnux.camera over ~/.config/hyprnux/camera/config.toml, under
+#   /usr/share/hyprnux/settings.d/hyprnux-camera. Settings opens it only
+#   attested and signed: package() ends with scripts/settings-pages-hook.sh,
+#   and only scripts/build-package.sh --sign-key builds it.
+# Both services are systemd USER units (packaging/systemd/): the daemon gives
+# the relay role only to its own uid. The relay starts with the session
+# through links shipped under /usr/lib/systemd/user/ (no command, no preset)
+# and starts the daemon (Wants=). No sysusers, tmpfiles, udev or modprobe
+# file: the device nodes' video group and the logged-in person's ACLs are
+# what a user daemon needs. README.md has the files, the checks and the way
+# back.
+pkgname=hyprnux-camera-stack
+pkgver=1.0.0
+pkgrel=2
+epoch=1
+pkgdesc="Hyprnux camera: the camera daemon with GPU image processing, and its PipeWire relay"
+arch=('x86_64')
+url="https://hyprnux.org"
+# The binaries GPL-3.0-or-later; our library crates and the dependencies
+# MIT or Apache-2.0 (scripts/check-deps.sh); the packaging files MIT; the
+# preview window BSD-2-Clause.
+license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0' 'BSD-2-Clause')
+depends=(
+    'glibc'
+    'libgcc'                  # libgcc_s.so.1 (unwinding), NEEDED by the three binaries
+    'libpipewire'             # libpipewire-0.3.so.0, NEEDED by the relay
+    'pipewire'                # the relay's unit binds pipewire.service
+    'vulkan-icd-loader'       # libvulkan.so.1, loaded at run time by the daemon and the tool (ash, dlopen)
+    'vulkan-intel'            # the Intel Vulkan driver (intel_icd.json), the only one the daemon loads
+    'hyprnux-camera-tuning>=20261120.1'  # the I2C rule, the hidden IPU6 V4L2 nodes, the browser settings
+    # The preview window (packaging/preview/), a Python GTK 4 program.
+    'python'
+    'python-gobject'
+    'gtk4'
+    'gstreamer'
+    'gst-plugins-base-libs'   # appsink, videoconvertscale, videotestsrc
+    'gst-plugins-good'
+    'gst-plugin-pipewire'     # pipewiresrc: the relay's node
+    'v4l-utils'               # media-ctl: the infrared sensor's nodes
+    'kmod'                    # modinfo: the infrared driver's keepalive
+    'util-linux'
+)
+# hyprnux-camera-ir-dkms: only a machine with the hm1092 infrared sensor
+# needs it; the droplet camera-hm1092-ir installs it there.
+# hyprnux-settings: the Settings app is optional, never a dependency. The
+# camera, its relay and the preview work without it; the Camera page this
+# package installs is then read by no one, and config.toml is edited by
+# hand.
+# hyprnux-settings-keyring is not named: no file of this package reads its
+# release anchor. Verification: the Camera page ships signed, and
+# Settings, which depends on the keyring, runs the page's button and its
+# provider only when the signature checks against that anchor.
+optdepends=(
+    'hyprland: the preview window opens floating and centred'
+    'hyprnux-camera-ir-dkms: the infrared view of the preview (hm1092)'
+    'hyprnux-settings: the Camera page of Settings and its Open preview button'
+)
+# An older Settings cannot serve the Camera page: its preset list
+# (provider-choices@1) and the presets' values from the provider's defaults
+# need get's configDir. pacman enforces no version on an optional
+# dependency, so the bound is a conflict.
+conflicts=('hyprnux-settings<1.0.0-1')
+# clang: bindgen of the PipeWire bindings; pkgconf: finds libpipewire.
+# gnupg (gpgv) and jq: scripts/settings-pages-hook.sh, at the end of
+# package(), checks the cached signature of the page against its anchor.
+makedepends=('cargo' 'clang' 'pkgconf' 'gnupg' 'jq')
+# check-deps.sh and tests/preview.sh read JSON with jq; spa-json-dump
+# (pipewire) parses the WirePlumber fragment.
+checkdepends=('jq')
+# libspa compiles a C file with cc: under makepkg's -flto=auto its object
+# would not link with rustc.
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+# The data files the daemon reads from /usr/share/hyprnux/camera (it falls
+# back on copies compiled into it when the folder is missing): the settings,
+# the shipped presets, the sensors' descriptions (the OV08X40's with its
+# per-sensor image data; five more from their kernel drivers), the
+# per-sensor settings defaults (sensor-defaults/<sensor>.toml), the
+# bridge and the platform.
+_data=(
+    config.toml
+    presets/relief.toml
+    presets/natural.toml
+    presets/vivid.toml
+    presets/faithful.toml
+    presets/contrasted.toml
+    presets/contrast-1.15.toml
+    sensors/ov08x40.yaml
+    sensors/ov08x40.toml
+    sensors/ov02e10.yaml
+    sensors/ov02c10.yaml
+    sensors/ov01a10.yaml
+    sensors/ov2740.yaml
+    sensors/hi556.yaml
+    sensor-defaults/ov02e10.toml
+    bridges/intel-cvs.yaml
+    platforms/ipu6.yaml
+    measured-sensors.toml
+)
+
+# The committed Cargo.lock's crates, fetched here for every target (check()'s
+# `cargo metadata --offline --frozen` needs them all); build() and check() run
+# offline (`--frozen`) from them. Local builds set CARGO_NET_OFFLINE=true, so
+# this reads the local cache only.
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked
+}
+
+# Out of tree ($srcdir/target). One cargo run per binary, so that no crate's
+# features reach another (the tool turns on the GPU crate's fault injection
+# and the ISP's test kernels; the daemon must not get them).
+build() {
+    cd "$startdir"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    cargo build --frozen --release -p hyprnux-camera-stack
+    cargo build --frozen --release -p hyprnux-camera-stack-relay
+    cargo build --frozen --release -p hyprnux-camera-stack-tool
+}
+
+# Device-free checks only: no GPU, no camera, no PipeWire. The tests build in
+# a folder of their own, so the installed binaries stay build()'s.
+check() {
+    cd "$startdir"
+    export CARGO_TARGET_DIR="$srcdir/target-check"
+    bash scripts/check-deps.sh
+    cargo test --frozen --release -p hyprnux-camera-stack-proto
+    cargo test --frozen --release -p hyprnux-camera-stack-sensor
+    cargo test --frozen --release -p hyprnux-camera-stack-aaa
+    # The choice of the path (light, economy, full pipeline), made on the CPU:
+    # its unit tests and the shipped sensors' paths, journal words included.
+    cargo test --frozen --release -p hyprnux-camera-stack-route
+    # The relay is a binary crate: its unit tests, not tests/frame.rs, which
+    # needs a PipeWire remote and a running daemon.
+    cargo test --frozen --release -p hyprnux-camera-stack-relay --bins
+    # The Camera page's provider: protocol cases, byte-for-byte saves.
+    cargo test --frozen --release -p hyprnux-camera-stack-tool --lib provider
+    # The page's preset list and defaultWhen rules equal the shipped presets,
+    # and each control shows only under the treatment where it acts.
+    cargo test --frozen --release -p hyprnux-camera-stack-tool --test page
+    # The settings command and --check, on the shipped files.
+    cargo test --frozen --release -p hyprnux-camera-stack-tool --test settings
+    # The daemon's own logic, its binary's unit tests: the settings files,
+    # the look's tables and the light path's GPU passes (their plan and the
+    # live rebuild's structure are the route crate's, tested above).
+    cargo test --frozen --release -p hyprnux-camera-stack --bins
+    # The default picture is unchanged, and each override case still moves
+    # it as recorded: the golden test's CPU part (the tuning words and the
+    # CPU lane's checksums, baseline and overrides). Its GPU part needs the
+    # machine's GPU and is run by hand (crates/daemon/tests/golden/README.md).
+    HYPRNUX_CAMERA_GOLDEN_GPU=off \
+        cargo test --frozen --release -p hyprnux-camera-stack --test golden
+    # The page names the provider wrapper by its hash.
+    [[ $(jq -r '.providers["hyprnux-camera-toml"].sha256' settings.d/page.json) \
+        == "$(sha256sum packaging/settings/settings-provider | cut -d' ' -f1)" ]]
+    # The shipped settings file, presets, per-sensor files and per-sensor
+    # defaults (read there as the sensor level, so a refused key fails) are
+    # valid.
+    local tool="$srcdir/target/release/hyprnux-camera-stack-tool" file
+    for file in config.toml presets/relief.toml presets/natural.toml \
+        presets/vivid.toml presets/faithful.toml presets/contrasted.toml \
+        presets/contrast-1.15.toml data/sensors/*.toml \
+        data/sensor-defaults/*.toml; do
+        "$tool" settings --check "data/${file#data/}"
+    done
+    # Every shipped sensor file reads, and gives a tester's starting file.
+    for file in data/sensors/*.yaml; do
+        file=${file##*/}
+        "$tool" sensor-file "${file%.yaml}" --data-dir data >/dev/null
+    done
+    # The preview window, device-free: no camera, no window, no PipeWire.
+    mkdir -p "$srcdir/preview-test"
+    bash tests/preview.sh "$srcdir/preview-test"
+    if command -v spa-json-dump >/dev/null; then
+        spa-json-dump packaging/wireplumber/52-hyprnux-camera-stack.conf >/dev/null
+    fi
+}
+
+# _pages_hook ARGUMENT...: runs Hyprnux's Settings pages hook, the last
+# command of package(). The hook belongs to Hyprnux's packaging tooling, in
+# scripts/ at the top of the tree this folder is built in. Built by that
+# tooling the hook is there and its failure fails the build. Built alone from
+# an export of this recipes folder (README) there is no such tree: the hook is
+# skipped, said so, and the build goes on; the page then ships without its
+# attestation and Settings keeps it locked. Inside a folder named packages/
+# (every tree the tooling builds from) a hook that is missing or not
+# executable is a broken tree: it fails, it is never a skip.
+_pages_hook() {
+    local hook="$startdir/../../scripts/settings-pages-hook.sh"
+    if [[ -x $hook ]]; then
+        "$hook" "$@" || return 1
+    elif [[ ${startdir%/*} == */packages ]]; then
+        printf '==> ERROR: %s\n' "settings-pages-hook.sh is missing or not executable in the tree this folder is built in (packages/): the packaging tree is broken" >&2
+        return 1
+    else
+        printf '==> WARNING: %s\n' "settings-pages-hook.sh is not here (it belongs to Hyprnux's packaging tooling): skipped, the page ships without its attestation and stays locked in Settings" >&2
+    fi
+}
+
+package() {
+    cd "$startdir"
+    local release="$srcdir/target/release" bin file
+    local data=/usr/share/hyprnux/camera
+    local user=/usr/lib/systemd/user
+    local doc="/usr/share/doc/$pkgname"
+
+    for bin in hyprnux-camera-stack hyprnux-camera-stack-relay hyprnux-camera-stack-tool; do
+        install -Dm755 "$release/$bin" "$pkgdir/usr/bin/$bin"
+    done
+
+    # The shipped level of the settings and the hardware descriptions. Not
+    # in backup: config.toml says to copy lines into /etc/hyprnux/camera/ or
+    # ~/.config/hyprnux/camera/ instead of editing it.
+    # The Open preview button's program, and the page's provider wrapper.
+    install -Dm755 packaging/preview/hyprnux-camera-stack-preview \
+        "$pkgdir/usr/bin/hyprnux-camera-stack-preview"
+    install -Dm755 packaging/settings/settings-provider \
+        "$pkgdir/usr/lib/hyprnux-camera-stack/settings-provider"
+
+    # The Camera page of Settings and its translations.
+    local page=/usr/share/hyprnux/settings.d/hyprnux-camera
+    install -Dm644 settings.d/page.json "$pkgdir$page/page.json"
+    install -Dm644 settings.d/locales/en.json "$pkgdir$page/locales/en.json"
+    install -Dm644 settings.d/locales/fr.json "$pkgdir$page/locales/fr.json"
+
+    for file in "${_data[@]}"; do
+        install -Dm644 "data/$file" "$pkgdir$data/$file"
+    done
+
+    install -Dm644 packaging/systemd/hyprnux-camera-stack.service \
+        "$pkgdir$user/hyprnux-camera-stack.service"
+    install -Dm644 packaging/systemd/hyprnux-camera-stack-relay.service \
+        "$pkgdir$user/hyprnux-camera-stack-relay.service"
+    # The relay's [Install] WantedBy= lines, as links: it starts with PipeWire
+    # (and again after a PipeWire restart) and with each Hyprnux session. The
+    # daemon has no link: the relay's Wants= starts it.
+    install -dm755 "$pkgdir$user/pipewire.service.wants" "$pkgdir$user/hyprnux-session.target.wants"
+    ln -s ../hyprnux-camera-stack-relay.service \
+        "$pkgdir$user/pipewire.service.wants/hyprnux-camera-stack-relay.service"
+    ln -s ../hyprnux-camera-stack-relay.service \
+        "$pkgdir$user/hyprnux-session.target.wants/hyprnux-camera-stack-relay.service"
+
+    # Under /usr, not in backup: a file of the same name in
+    # /etc/wireplumber/wireplumber.conf.d/ replaces it.
+    install -Dm644 packaging/wireplumber/52-hyprnux-camera-stack.conf \
+        "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/52-hyprnux-camera-stack.conf"
+
+    install -Dm644 README.md "$pkgdir$doc/README.md"
+    install -Dm644 docs/config.md "$pkgdir$doc/config.md"
+    install -Dm644 docs/config.fr.md "$pkgdir$doc/config.fr.md"
+    install -Dm644 packaging/LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
+    install -Dm644 packaging/preview/LICENSE-BSD-2-Clause \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE-BSD-2-Clause"
+
+    # Last, once the page and its catalogs are in $pkgdir: its attestation,
+    # and its signature put back from build/attestations/ when the page
+    # digest is signed already. It never asks and never signs; without
+    # scripts/build-package.sh --sign-key it fails the package, since a
+    # version 1 page of org.hyprnux.camera would stay locked.
+    _pages_hook "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-camera
+}

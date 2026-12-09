@@ -1,0 +1,186 @@
+# Maintainer: Hyprnux Team
+# v4l2-relayd: GitLab's archive of one commit (tag upstream/0.2.0), fetched
+# once on 2026-11-16, sha256 below; the local checksums are those of the
+# files next to this one.
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# The "Hyprnux Camera" virtual camera, for applications that open
+# /dev/video* themselves instead of asking PipeWire: Discord (its own WebRTC
+# capture code) and Electron apps without Chromium's PipeWire camera.
+# README.md has the reasons, the sources, what is proven, and when to drop it.
+# - hyprnux-camera-loopback.service (system, root, early at boot) makes one
+#   v4l2loopback device named "Hyprnux Camera", on machines with an Intel
+#   IPU6 or IPU7 only (ExecCondition): elsewhere it loads nothing.
+# - hyprnux-camera-relay.service (user, Hyprnux session) runs v4l2-relayd: it
+#   reads the built-in colour camera from PipeWire only while an application
+#   streams from the device; the rest of the time the camera is stopped and
+#   its LED off. It follows PipeWire's life cycle, as wireplumber.service.
+# - 72-hyprnux-camera-relay.rules: /dev/hyprnux-camera, for the relay.
+# - 51-hyprnux-camera-relay.conf: the device stays out of PipeWire.
+# - hide-raw-camera: starts Discord and guvcview with the raw IPU6 nodes and
+#   the unnamed default v4l2loopback device hidden (bubblewrap), so their
+#   camera list shows Hyprnux Camera; discord.desktop and guvcview.desktop,
+#   the menu entries that use it, put first by hyprnux-camera-relay.lua (a
+#   Hyprland drop-in of the Hyprnux session).
+# - v4l2-relayd: Canonical's relay daemon (GPL-2.0), built here from one
+#   pinned commit, installed out of PATH. No unit, generator or modprobe file
+#   of it is installed: ours replace them.
+pkgname=hyprnux-camera-relay
+pkgver=1.0.0
+pkgrel=2
+epoch=1
+pkgdesc="Hyprnux camera: a virtual camera fed from PipeWire on demand, for Discord and Electron apps"
+arch=('x86_64')
+url="https://hyprnux.org"
+# Our files CC0-1.0; v4l2-relayd GPL-2.0 ("version 2 of the License").
+license=('CC0-1.0' 'GPL-2.0-only')
+# v4l2-relayd tag upstream/0.2.0, 2025-10-28.
+_relayd_commit=d6ec36aae87e765eddef8308f0f58c7b5be95ad7
+# No camera route (20261120.1): the relay reads whatever colour
+# camera node PipeWire lists, the Hyprnux camera stack's
+# (hyprnux-camera.<id>) or a libcamera one; no file here reads a file
+# of either, nor of hyprnux-camera-tuning. Whichever route the droplet
+# installs brings the node; without one the relay waits, asleep.
+depends=(
+  'v4l2loopback-dkms'         # the module, built by DKMS for each kernel
+  'v4l2loopback-utils'        # v4l2loopback-ctl
+  'glib2'                     # v4l2-relayd
+  'gstreamer'                 # v4l2-relayd; dataurisrc (its black still frame)
+  'gst-plugins-base-libs'     # appsrc, appsink, videoconvert, videoscale, videorate
+  'gst-plugins-good'          # v4l2sink, pngdec, imagefreeze
+  'gst-plugin-pipewire'       # pipewiresrc
+  'pipewire'                  # pw-dump --monitor; pipewire.service, which the relay's unit follows
+  'jq'                        # camera-relay reads pw-dump's JSON
+  'util-linux'                # flock
+  'kmod'                      # modprobe, modinfo
+  'bubblewrap'                # hide-raw-camera (it starts the app without it)
+  'systemd'
+  'bash'
+)
+# v4l2-relayd's build: autoreconf (autoconf, automake, libtool for LT_INIT,
+# autoconf-archive for AX_CHECK_ENABLE_DEBUG), pkg-config; gcc and make come
+# with base-devel. Headers: linux/videodev2.h (linux-api-headers), glib and
+# gio-unix (glib2), gst, gst/app, gst/video (gstreamer, gst-plugins-base-libs).
+makedepends=('autoconf' 'automake' 'autoconf-archive' 'libtool' 'pkgconf'
+             'linux-api-headers')
+# The test reads its fake PipeWire states with jq; spa-json-dump (pipewire)
+# parses the WirePlumber file, Lua 5.5 (lua) runs the Hyprland drop-in (the
+# test says when it skips either).
+checkdepends=('jq' 'pipewire' 'lua')
+source=("v4l2-relayd-$_relayd_commit.tar.gz::https://gitlab.com/vicamo/v4l2-relayd/-/archive/$_relayd_commit/v4l2-relayd-$_relayd_commit.tar.gz"
+        'camera-loopback'
+        'camera-relay'
+        'hyprnux-camera-loopback.service'
+        'hyprnux-camera-relay.service'
+        '72-hyprnux-camera-relay.rules'
+        '51-hyprnux-camera-relay.conf'
+        'hide-raw-camera'
+        'discord.desktop'
+        'guvcview.desktop'
+        'hyprnux-camera-relay.lua'
+        'README.md')
+sha256sums=('91508d29125392c331ec2d6c30093c1034d19e88efddac9502ac61e70de86595'
+            '4319cce15ebfd89ee5c2532db3195a9da4571b049341ca1e5f1d7ecd4768ab33'
+            'a0e0b95179204d5fdc2ee695ffc4a22af8d0afbdf1d3e80dfb43429aba8b4753'
+            'ad27a3584bd31ba6d58ee7c9adcca94538da1c77e377e8360e970daafff60c52'
+            'e6c7a6b71c5d2027d5457f4bf4c42683374a9f0f439828e87a97e4bf527e68c2'
+            'e20a0ba55d40640781b136c3095454a00f5208e817b7d77e3c1fe82f9d9bb167'
+            '6b2ae32eed8aaba33a02e052b040adcfeb2fc1b4202ff74db0372ae21e6705ab'
+            'e98a66788c5f56e8a0538ce6b4c7bdabc9079dc7d09746f2f308f68691568eb1'
+            'd61b235db71af64a85f0244fb1a7db1e5886545e32187a4edc244a376ee0937e'
+            '5ba175b3b96e34fc65ca1cc3bda6c3a4a65d8bbecdda03e342a9a433312280ee'
+            '4023e2a53ad9bc4093970d39207e2cacba120a345c0d862a178753008d672fdd'
+            '2e1ee3592ba152416a869fe2d06d29935b99b0508fe1b8e1e353a2ed6b2eaaba')
+
+build() {
+    # The archive's top folder: v4l2-relayd-<commit>.
+    cd "v4l2-relayd-$_relayd_commit"
+    # What its autogen.sh does, without running configure from there.
+    mkdir -p m4
+    autoreconf -fi
+    # Built out of the source tree. Only the program (src/v4l2-relayd.c, its
+    # one source file); its data files (units, generator, modprobe.d) are not
+    # installed. configure --prefix=/usr; make; never make install.
+    mkdir -p "$srcdir/build-relayd"
+    cd "$srcdir/build-relayd"
+    "$srcdir/v4l2-relayd-$_relayd_commit/configure" --prefix=/usr
+    make
+}
+
+check() {
+    # The scripts on fake trees and fake PipeWire states, the units, the
+    # rule and the WirePlumber file; no module, no camera, no root, no
+    # GStreamer program.
+    bash "$startdir/tests/test-sans-camera.sh" "$srcdir/test-sans-camera" "$srcdir"
+    if command -v udevadm >/dev/null; then
+        udevadm verify --resolve-names=never "$srcdir/72-hyprnux-camera-relay.rules"
+    fi
+    # The relay starts and knows its options (no device opened). --help ends
+    # inside option parsing, before GStreamer loads its plugins; --version
+    # does not (it builds the plugin registry). The registry is pointed into
+    # $srcdir all the same: a build never writes the builder's ~/.cache.
+    GST_REGISTRY_1_0="$srcdir/gst-registry.bin" GST_REGISTRY="$srcdir/gst-registry.bin" \
+        "$srcdir/build-relayd/src/v4l2-relayd" --help >/dev/null
+}
+
+package() {
+    local lib=/usr/lib/hyprnux-camera-relay
+    install -Dm755 build-relayd/src/v4l2-relayd "$pkgdir$lib/v4l2-relayd"
+    install -Dm755 camera-loopback "$pkgdir$lib/camera-loopback"
+    install -Dm755 camera-relay "$pkgdir$lib/camera-relay"
+    install -Dm755 hide-raw-camera "$pkgdir$lib/hide-raw-camera"
+
+    # System: the device, early at boot, enabled by a link (no command).
+    install -Dm644 hyprnux-camera-loopback.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-camera-loopback.service"
+    install -dm755 "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
+    ln -s ../hyprnux-camera-loopback.service \
+        "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/hyprnux-camera-loopback.service"
+    # User: the relay, with each Hyprnux session, and with PipeWire (its
+    # [Install] WantedBy= lines, as links: no command, no preset).
+    install -Dm644 hyprnux-camera-relay.service \
+        "$pkgdir/usr/lib/systemd/user/hyprnux-camera-relay.service"
+    install -dm755 "$pkgdir/usr/lib/systemd/user/hyprnux-session.target.wants"
+    ln -s ../hyprnux-camera-relay.service \
+        "$pkgdir/usr/lib/systemd/user/hyprnux-session.target.wants/hyprnux-camera-relay.service"
+    # Started again when PipeWire starts again, as wireplumber.service
+    # (WantedBy=pipewire.service): the unit is bound to it (BindsTo=).
+    install -dm755 "$pkgdir/usr/lib/systemd/user/pipewire.service.wants"
+    ln -s ../hyprnux-camera-relay.service \
+        "$pkgdir/usr/lib/systemd/user/pipewire.service.wants/hyprnux-camera-relay.service"
+
+    install -Dm644 72-hyprnux-camera-relay.rules \
+        "$pkgdir/usr/lib/udev/rules.d/72-hyprnux-camera-relay.rules"
+    # Under /usr, not in backup: a file of the same name in
+    # /etc/wireplumber/wireplumber.conf.d/ replaces it.
+    install -Dm644 51-hyprnux-camera-relay.conf \
+        "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/51-hyprnux-camera-relay.conf"
+
+    # The menu entries of Discord and guvcview through hide-raw-camera, one
+    # folder per application: the drop-in puts a folder first in XDG_DATA_DIRS
+    # while that application's own entry is installed. No file of another
+    # package is replaced.
+    install -Dm644 discord.desktop \
+        "$pkgdir/usr/share/hyprnux/camera-relay/discord/applications/discord.desktop"
+    install -Dm644 guvcview.desktop \
+        "$pkgdir/usr/share/hyprnux/camera-relay/guvcview/applications/guvcview.desktop"
+    install -Dm644 hyprnux-camera-relay.lua \
+        "$pkgdir/usr/share/hyprnux/hyprland.d/60-hyprnux-camera-relay.lua"
+
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    # v4l2-relayd's license file is LICENSE (no COPYING in the archive).
+    install -Dm644 "v4l2-relayd-$_relayd_commit/LICENSE" \
+        "$pkgdir/usr/share/licenses/$pkgname/v4l2-relayd-LICENSE"
+}

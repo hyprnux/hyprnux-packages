@@ -1,0 +1,94 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# The infrared camera driver, built by DKMS from one source tree, one folder
+# per driver (drivers/<driver>/: its Kbuild and its sources). README.md has
+# the cause, the sources, the srcversion proof, and when it comes out.
+# - hm1092 (the Himax HM1092 infrared sensor, ACPI HIMX1092): not in Linux
+#   7.3.4 at all. Hyprnux fixes on top of the posted driver: image upright
+#   (horizontal_flip and vertical_flip, 0/0 by default), test pattern
+#   written again once the sensor streams, illuminator_keepalive (a press
+#   keeps the illuminator 10 s more, the 10 s limit stays).
+# Every source is a file of this folder (no download). dkms.conf builds for
+# 7.3.x kernels only (BUILD_EXCLUSIVE_KERNEL): the driver was built and
+# checked against 7.3.4 only, so a new kernel series needs this package
+# checked again. hyprnux-camera-ir-dkms.install says so at each install
+# and update when no installed kernel is of that series. hm1092.c also builds
+# against the 7.4 pad operations (client_info argument, LINUX_VERSION_CODE).
+# A new driver: a drivers/<driver>/ folder (Kbuild, sources), its lines in
+# dkms.conf and Kbuild, and the sum of each of its files in _tree_sha256sums.
+# pkgver: the date, then .N for a second release of a day.
+pkgname=hyprnux-camera-ir-dkms
+pkgver=1.0.0
+pkgrel=1
+epoch=1
+pkgdesc="Hyprnux infrared camera driver for Linux 7.3 (DKMS), one folder per driver: HM1092 sensor"
+arch=('any')
+url="https://hyprnux.org"
+license=('GPL-2.0-only')
+depends=('dkms' 'linux-headers')
+options=('!debug' '!strip')
+install=hyprnux-camera-ir-dkms.install
+source=(dkms.conf
+        Kbuild)
+sha256sums=('f25c3b3d3c465187d109dce8ef64a7b303a9b28f6bbedc3b9d8f1a5ea56eeaf1'
+            'c0be464664932adac6ff7b944de68c0c99a3268db72e766dd30ff762857051ef')
+# Every file of the DKMS tree but dkms.conf, as built and checked against
+# 7.3.4-arch1-2 (README.md, « Proof: srcversion »).
+_tree_sha256sums=('c0be464664932adac6ff7b944de68c0c99a3268db72e766dd30ff762857051ef  Kbuild'
+                  '77855468d7d015c175d29eee6a222f5d8e85130b4fc2ccbcd2363870b53b9b33  hm1092/Kbuild'
+                  '3fb938e865d951ba1ca41c908b631b3bceee6f20287196ed35bd6cf05206c390  hm1092/hm1092.c')
+
+prepare() {
+    # Every folder of drivers/ is built by Kbuild and declared in dkms.conf,
+    # and nothing else is: a driver added in one place only fails here.
+    local folders built declared
+    folders=$(cd "$startdir/drivers" && printf '%s\n' */ | sort)
+    built=$(sed -nE 's/^obj-m \+= //p' Kbuild | tr -s ' ' '\n' | sed '/^$/d' | sort)
+    declared=$(sed -nE 's/^BUILT_MODULE_LOCATION\[[0-9]+\]="([^"]+)"$/\1/p' dkms.conf | sort)
+    if [[ $folders != "$built" || $folders != "$declared" ]]; then
+        printf '==> ERROR: %s\n' "drivers/ ($(echo $folders)), Kbuild ($(echo $built)) and dkms.conf ($(echo $declared)) differ" >&2
+        return 1
+    fi
+
+    # The DKMS tree, one folder per driver: its Kbuild and its sources.
+    install -Dm644 Kbuild tree/Kbuild
+    local dir driver
+    for dir in "$startdir"/drivers/*/; do
+        driver=${dir%/}
+        driver=${driver##*/}
+        install -Dm644 "$dir"* -t "tree/$driver"
+    done
+    # Exactly the files summed above, each with its sum.
+    local listed found
+    listed=$(printf '%s\n' "${_tree_sha256sums[@]}" | sed -E 's/^[0-9a-f]{64}  //' | sort)
+    found=$(cd tree && find . -type f -printf '%P\n' | sort)
+    if [[ $listed != "$found" ]]; then
+        printf '==> ERROR: %s\n' "tree files ($(echo $found)) differ from _tree_sha256sums ($(echo $listed))" >&2
+        return 1
+    fi
+    (cd tree && printf '%s\n' "${_tree_sha256sums[@]}" | sha256sum -c -)
+}
+
+package() {
+    local dest="$pkgdir/usr/src/hyprnux-camera-ir-$pkgver" dir
+    install -Dm644 tree/Kbuild "$dest/Kbuild"
+    for dir in tree/*/; do
+        install -Dm644 "$dir"* -t "$dest/${dir#tree/}"
+    done
+    sed -e "s/@PKGVER@/$pkgver/" dkms.conf > "$srcdir/dkms.conf.out"
+    grep -qxF "PACKAGE_VERSION=\"$pkgver\"" "$srcdir/dkms.conf.out"
+    install -Dm644 "$srcdir/dkms.conf.out" "$dest/dkms.conf"
+}

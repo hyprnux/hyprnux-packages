@@ -1,0 +1,127 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Camera drivers of Linux 7.3.4 with Hyprnux fixes, built by DKMS from one
+# source tree, one folder per driver (drivers/<driver>/: its Kbuild and its
+# patches). README.md has the diagnosis, every source with its sha256, the
+# srcversion proof, and when each fix comes out.
+# - ov08x40 (the OV08X40 sensor), with 0001, which drops the 2-lane
+#   1928x1088 binned mode (behind the Intel CVS bridge it gives broken frames:
+#   top and bottom halves alike, odd lines wrong, 3.6 fps instead of 30), and
+#   0002, the upstream get_selection patch (v2, adapted to 7.3.4), so
+#   libcamera reads the pixel array and each mode's crop from the driver,
+#   0004, which gives the exposure maximum in lines and each mode's pixel
+#   rate from its own line time (the auto exposure had a dead upper half,
+#   and frame times came out 5 % short), and 0005, which drops the register
+#   list 0001 leaves unused;
+# - intel_cvs (the Intel CVS bridge), with 0003, which removes
+#   ICVS_HOST_PRIV_CTRL from the quirks of the Synaptics bridge (USB
+#   06cb:0701): the CVS firmware then drives the privacy LED, which no host
+#   code drives, as in Intel's own CVS driver (vision-drivers commit
+#   fc4981411e14, Launchpad bug 2106807).
+# 0006 (ov08x40) and 0007 (intel_cvs) add the client_info argument that Linux
+# 7.4 gives .set_fmt and .get_selection, under LINUX_VERSION_CODE: the 7.3
+# build is unchanged. hyprnux-camera-dkms.install says at each install and
+# update when no installed kernel is of the 7.3 series.
+# The sources are the files of the stable tree at tag v7.3.4, the ones Arch's
+# linux 7.3.4.arch1-1 builds without patching them. dkms.conf builds every
+# driver for 7.3.x kernels only (BUILD_EXCLUSIVE_KERNEL): each new kernel
+# series needs this package redone from that series' files.
+# A new driver: a drivers/<driver>/ folder (Kbuild, patches), its sources
+# below and in prepare(), its lines in dkms.conf and Kbuild, and the sum of
+# each file its patches change in _patched_sha256sums.
+# pkgver: the kernel tag, then the date, then .N for a second release of a day.
+pkgname=hyprnux-camera-dkms
+_kver=7.3.4
+pkgver=1.0.0
+pkgrel=2
+epoch=1
+pkgdesc="Hyprnux camera drivers fixed for Linux 7.3 (DKMS), one folder per driver: OV08X40 sensor, Intel CVS bridge"
+arch=('any')
+url="https://hyprnux.org"
+license=('GPL-2.0-only')
+# No camera-side package: the drivers serve whichever camera
+# service reads the sensor (the Hyprnux camera stack, or libcamera). The
+# droplet camera-ov08x40-cvs installs the service next to them.
+# linux-headers, as in hyprnux-camera-ir-dkms: pacman's DKMS hook
+# builds only for a kernel whose headers are installed, and ends in success
+# when it builds nothing. These are the headers of Arch's linux; a machine
+# that boots linux-zen or linux-lts needs that kernel's headers as well.
+depends=('dkms' 'linux-headers')
+replaces=('hyprnux-camera-ov08x40' 'hyprnux-ov08x40-dkms' 'hyprnux-intel-cvs-dkms')
+conflicts=('hyprnux-camera-ov08x40' 'hyprnux-ov08x40-dkms' 'hyprnux-intel-cvs-dkms')
+options=('!debug' '!strip')
+install=hyprnux-camera-dkms.install
+_stable="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/drivers/media/i2c"
+source=("ov08x40-$_kver.c::$_stable/ov08x40.c?h=v$_kver"
+        "intel-cvs-core-$_kver.c::$_stable/cvs/core.c?h=v$_kver"
+        "intel-cvs-v4l2-$_kver.c::$_stable/cvs/v4l2.c?h=v$_kver"
+        "intel-cvs-icvs-$_kver.h::$_stable/cvs/icvs.h?h=v$_kver"
+        dkms.conf
+        Kbuild)
+sha256sums=('a940b5257891cddf4df92030b9414e9c2db2f682614ff9c4452a7dbd2065b65b'
+            'cce0c302da894c8dd478504e77c55a1a7ade84095eedae36dea269ca8d3f3ee4'
+            'cc7acb016ea6c968554592caebf58241216143dab815a6ecb94f95db653b571b'
+            '75aff5076a24910b9a33e27e74e983b95eb76adcdfc3107f904f0b5f92895ccb'
+            '7f7899b275550dbdbae718dd1c786aa2512d14176b4cc53dff9c925bcf81e2ad'
+            'f64668e4aaf377f51be8b109eafb5cff233fe53690a7f9946e59b701a6663d17')
+# The files the patches change, in the DKMS tree: the sources built and
+# checked against 7.3.4-arch1-1 (README.md, « Proof: srcversion »).
+_patched_sha256sums=('074d0adf86f206a08fa8f7e68a14126d461a104d3ec721010cc91b059b9f3f2b  ov08x40/ov08x40.c'
+                     '3341c95e6f38df6e7a7f3a8cf44f56909db4e6d20ea0ffca866780bb0c407dc8  intel_cvs/core.c'
+                     'fefde297446255a1976e68cb8b4091e9c11e9c7b00db34a00bdd6cb13cea19c6  intel_cvs/v4l2.c')
+
+prepare() {
+    # Every folder of drivers/ is built by Kbuild and declared in dkms.conf,
+    # and nothing else is: a driver added in one place only fails here.
+    local folders built declared
+    folders=$(cd "$startdir/drivers" && printf '%s\n' */ | sort)
+    built=$(sed -nE 's/^obj-m \+= //p' Kbuild | tr -s ' ' '\n' | sed '/^$/d' | sort)
+    declared=$(sed -nE 's/^BUILT_MODULE_LOCATION\[[0-9]+\]="([^"]+)"$/\1/p' dkms.conf | sort)
+    if [[ $folders != "$built" || $folders != "$declared" ]]; then
+        printf '==> ERROR: %s\n' "drivers/ ($(echo $folders)), Kbuild ($(echo $built)) and dkms.conf ($(echo $declared)) differ" >&2
+        return 1
+    fi
+
+    # The DKMS tree, one folder per driver: the upstream files under their
+    # kernel names, the driver's Kbuild, then its patches in order.
+    install -Dm644 "ov08x40-$_kver.c" tree/ov08x40/ov08x40.c
+    install -Dm644 "intel-cvs-core-$_kver.c" tree/intel_cvs/core.c
+    install -Dm644 "intel-cvs-v4l2-$_kver.c" tree/intel_cvs/v4l2.c
+    install -Dm644 "intel-cvs-icvs-$_kver.h" tree/intel_cvs/icvs.h
+    install -Dm644 Kbuild tree/Kbuild
+    local dir driver patch
+    for dir in "$startdir"/drivers/*/; do
+        driver=${dir%/}
+        driver=${driver##*/}
+        install -Dm644 "${dir}Kbuild" "tree/$driver/Kbuild"
+        for patch in "$dir"*.patch; do
+            [[ -e $patch ]] || continue
+            patch -d "tree/$driver" --forward --no-backup-if-mismatch -p1 -i "$patch"
+        done
+    done
+    (cd tree && printf '%s\n' "${_patched_sha256sums[@]}" | sha256sum -c -)
+}
+
+package() {
+    local dest="$pkgdir/usr/src/hyprnux-camera-$pkgver" dir
+    install -Dm644 tree/Kbuild "$dest/Kbuild"
+    for dir in tree/*/; do
+        install -Dm644 "$dir"* -t "$dest/${dir#tree/}"
+    done
+    sed -e "s/@PKGVER@/$pkgver/" dkms.conf > "$srcdir/dkms.conf.out"
+    grep -qxF "PACKAGE_VERSION=\"$pkgver\"" "$srcdir/dkms.conf.out"
+    install -Dm644 "$srcdir/dkms.conf.out" "$dest/dkms.conf"
+}
