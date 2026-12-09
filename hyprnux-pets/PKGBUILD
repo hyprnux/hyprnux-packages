@@ -152,14 +152,33 @@ check() {
     fi
 }
 
+# _pages_hook ARGUMENT...: runs Hyprnux's Settings pages hook, the last
+# command of package(). The hook belongs to Hyprnux's packaging tooling, in
+# scripts/ at the top of the tree this folder is built in. Built by that
+# tooling the hook is there and its failure fails the build. Built alone from
+# an export of this recipes folder (README) there is no such tree: the hook is
+# skipped, said so, and the build goes on; the page then ships without its
+# attestation and Settings keeps it locked. Inside a folder named packages/
+# (every tree the tooling builds from) a hook that is missing or not
+# executable is a broken tree: it fails, it is never a skip.
+_pages_hook() {
+    local hook="$startdir/../../scripts/settings-pages-hook.sh"
+    if [[ -x $hook ]]; then
+        "$hook" "$@" || return 1
+    elif [[ ${startdir%/*} == */packages ]]; then
+        printf '==> ERROR: %s\n' "settings-pages-hook.sh is missing or not executable in the tree this folder is built in (packages/): the packaging tree is broken" >&2
+        return 1
+    else
+        printf '==> WARNING: %s\n' "settings-pages-hook.sh is not here (it belongs to Hyprnux's packaging tooling): skipped, the page ships without its attestation and stays locked in Settings" >&2
+    fi
+}
+
 # Nothing is run when the package installs; the pet's menu opens Settings on
 # the Pets page below.
 package() {
     # The Pets page of Settings and its translations, discovered like any
     # other package's (docs/packaging.md of hyprnux-settings). No link may ship
-    # with them; the checking script is a Settings tool of Hyprnux's packaging
-    # tooling, two folders above this one in the build tree.
-    "$startdir/../../scripts/check-settings-links.sh" "$startdir/settings.d"
+    # with them: Hyprnux's packaging tooling checks that before the build.
     local pages="$pkgdir/usr/share/hyprnux/settings.d/$pkgname"
     install -dm755 "$pkgdir/usr/share/hyprnux/settings.d" "$pages" "$pages/locales"
     install -m644 "$startdir/settings.d/pets.json" "$pages/pets.json"
@@ -197,8 +216,10 @@ package() {
     # its signature put back from build/attestations/ when the page digest is
     # signed already. It never asks and never signs; without
     # scripts/build-package.sh --sign-key it fails the package, since a version
-    # 1 page of org.hyprnux.pets would stay locked on every computer.
-    "$startdir/../../scripts/settings-pages-hook.sh" "$pkgdir" "$pkgname" \
+    # 1 page of org.hyprnux.pets would stay locked on every computer. Built
+    # alone, without that tooling, _pages_hook says it skips the hook and the
+    # page stays locked.
+    _pages_hook "$pkgdir" "$pkgname" \
         "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-pets
 }
 
