@@ -1,0 +1,187 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Hyprnux's Hyprland configuration: the base Lua config, its entry and starter file, the binds
+# catalog, the drop-in directories, the reload guard and the session units. Its files live in
+# ../hyprnux-configs, whose own PKGBUILD builds hyprnux-configs (the fish and foot defaults).
+# It used to ship Settings' Shortcuts page and the utility that page goes through,
+# /usr/bin/hyprnux-hyprland-settings, built from ../hyprnux-configs/settings-provider: it
+# reads the shortcuts, writes the Lua generated from keybinds.json and reloads Hyprland. Now the
+# utility and the Settings pages of this configuration (Shortcuts, Mouse, Pointer,
+# Touchpad, Gestures, Workspaces, the Default apps extension) are the package
+# hyprnux-hyprland-settings's, which this one depends on: Settings, which needs them, then never
+# installs Hyprland with them.
+pkgname=hyprnux-hyprland
+pkgver=1.0.1
+pkgrel=2
+pkgdesc="Hyprnux's Hyprland configuration: the base config, its binds, rules and session"
+# x86_64 from when it shipped the Settings utility, a Rust binary. It no longer does,
+# and stays x86_64 so that the package's file name does not change.
+arch=('x86_64')
+url="https://hyprnux.org"
+license=('GPL-3.0-or-later')
+# What the base runs by default: the session commands of hyprland/defaults/session.lua, the
+# units of systemd/, the commands bound in shortcuts.d/hyprnux-configs.json, and
+# hyprland/scripts/. foot and nemo are the default terminal and file manager of its binds,
+# gnome-keyring the session's secret store (its install enables its socket for every user).
+# The Settings app (hyprnux-settings) is optional, never a dependency: its SUPER+I bind does nothing
+# without it (see optdepends).
+# The app candidates of hyprland/defaults/prefs.lua are optional: the first installed one is
+# used.
+depends=(
+    'hyprland>=0.56'         # the Lua config API, Lua 5.5 (`global`)
+    'systemd>=254'           # restarting hyprnux-session.target: PropagatesStopTo= without a job conflict
+    'foot'
+    'nemo'
+    'gnome-keyring'
+    'hypridle'
+    'wl-clipboard>=1:2.2.0'  # wl-paste --watch sets CLIPBOARD_STATE=sensitive for password-manager copies
+    'cliphist>=1:0.5.0'      # cliphist store skips CLIPBOARD_STATE=sensitive
+    'geoclue'
+    'hyprpicker'
+    'playerctl'
+    'wireplumber'
+    'brightnessctl'
+    'libnotify'
+    'bc'
+    'util-linux'             # the reload guard: setpriv
+    'coreutils'              # the reload guard: timeout
+    'gtk3'                   # gtk-launch, in the binds the Settings utility writes for application shortcuts
+    'hyprnux-hyprland-settings'  # the utility that writes the Lua of Settings' pages, and those pages
+)
+# Optional: easyeffects is started at login when installed; each app below is one candidate of
+# an app role in hyprland/defaults/prefs.lua. Candidates only in the AUR (some browsers, editor
+# forks, office suites) are not listed.
+optdepends=(
+    'hyprnux-settings: the Settings app that SUPER+I opens'
+    'hyprnux-shell: the power menu (CTRL+ALT+Delete), screen recording, and the lock screen closing the lid calls'
+    'easyeffects: audio effects daemon started at login'
+    'kitty: terminal fallback (terminal)'
+    'xdg-terminal-exec: runs the terminal programs of codeEditor, fileManager and taskManager (nvim, micro, yazi, btop)'
+    'alacritty: terminal fallback (terminal)'
+    'wezterm: terminal fallback (terminal)'
+    'konsole: terminal fallback (terminal)'
+    'gnome-console: terminal fallback (terminal, provides kgx)'
+    'xterm: terminal fallback (terminal, also provides uxterm)'
+    'dolphin: file manager fallback (fileManager)'
+    'nautilus: file manager fallback (fileManager)'
+    'thunar: file manager fallback (fileManager)'
+    'yazi: terminal file manager fallback (fileManager)'
+    'firefox: browser fallback (browser)'
+    'chromium: browser fallback (browser)'
+    'librewolf: browser fallback (browser)'
+    'code: code editor fallback (codeEditor)'
+    'zed: code editor fallback (codeEditor)'
+    'kate: text editor fallback (codeEditor/textEditor)'
+    'gnome-text-editor: text editor fallback (codeEditor/textEditor)'
+    'emacs: editor fallback (codeEditor/textEditor)'
+    'neovim: editor fallback (codeEditor, provides nvim)'
+    'micro: terminal editor fallback (codeEditor)'
+    'libreoffice-fresh: office suite fallback (officeSoftware)'
+    'pavucontrol-qt: volume mixer fallback (volumeMixer)'
+    'pavucontrol: volume mixer fallback (volumeMixer)'
+    'gnome-system-monitor: task manager fallback (taskManager)'
+    'plasma-systemmonitor: task manager fallback (taskManager)'
+    'btop: terminal task manager fallback (taskManager)'
+)
+backup=('etc/skel/.config/hypr/custom.lua'
+        'etc/skel/.config/hypr/hyprnux/special-workspaces.lua'
+        'etc/skel/.config/hypr/hyprnux/shortcut-overrides.lua'
+        'etc/skel/.config/hyprnux/special-workspaces.json'
+        'etc/skel/.config/hyprnux/keybinds.json'
+        'etc/skel/.config/hyprnux/shortcuts.d/hyprnux-special-workspaces.json')
+# The self-contained tiers of tests/run-all.sh: Lua 5.5 unit tests, the hyprsim goldens of the
+# synthetic fixtures, and the generated catalog against its JSON (no Hyprland, no real config).
+checkdepends=('lua')
+source=()
+sha256sums=()
+
+# check() runs the configs tests, which read sibling packages: a package that is here must hold
+# every file they read (tests/unit/run.lua T.sibling), so the copy holds all of them.
+# hyprnux-inputs: packages/hyprnux-shell/shortcuts.d packages/hyprnux-shell/assets/icons/phosphor.json packages/hyprnux-shell/hyprland/hyprnux-shell.lua packages/hyprnux-shell/services/brightness/BacklightPick.js packages/hyprnux-shell/config/browsers.json packages/hyprnux-shell/tests/container-bench/scenarios/snap/layout-messages/scenario.json -- every shortcuts.d catalog, the icon list gen-catalog checks against, the shell's drop-in, its panel list, its browsers and the bench scenario that proves the layout messages
+# hyprnux-inputs: packages/hyprnux-keylabels/src/lib.rs packages/hyprnux-gtk-appmenu/hyprland/hyprnux-gtk-appmenu.lua packages/hyprnux-gtk-theme/hyprland/hyprnux-gtk-theme.lua packages/hyprnux-pet/dist/hyprnux-pets.lua packages/hyprnux-desktop-sync/docs/desktop-sync-vectors.json -- the key codes, the other drop-ins and the desktop-sync vectors, else their tests are skipped
+# The utility's own tests run in hyprnux-hyprland-settings's check().
+check() {
+    cd "$startdir/../hyprnux-configs"
+    lua tests/unit/run.lua
+    lua tests/golden.lua
+    lua tools/gen-catalog.lua --check
+}
+
+package() {
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    local src="$startdir/../hyprnux-configs"
+
+    # /etc/xdg/hypr/hyprland.lua: the entry Hyprland's own config lookup finds (XDG_CONFIG_HOME,
+    # ~/.config, XDG_CONFIG_DIRS, /etc/xdg, in that order) when you have none of your own. Not in
+    # backup=: an update always replaces it.
+    install -Dm644 "$src/xdg/hypr/hyprland.lua" "$pkgdir/etc/xdg/hypr/hyprland.lua"
+
+    # /etc/skel/.config/hypr/custom.lua: what a new account gets — an empty Hyprnux setup is
+    # complete without it. In backup=, like every skel file: an admin edits skel to change what new
+    # accounts get, and an update must not overwrite that silently.
+    install -Dm644 "$src/skel/hypr/custom.lua" "$pkgdir/etc/skel/.config/hypr/custom.lua"
+
+    # A new account's Terminal: a special workspace that drops from the top on SUPER and the key
+    # left of 1, running foot. Settings' truth (its store and keybinds.json) with the three files
+    # Settings generates from it, byte for byte (its tests check them), so its first start rewrites
+    # nothing. Copied once, at account creation: an existing account is left as it is.
+    install -Dm644 "$startdir/../hyprnux-configs/skel/hypr/hyprnux/special-workspaces.lua" "$pkgdir/etc/skel/.config/hypr/hyprnux/special-workspaces.lua"
+    install -Dm644 "$startdir/../hyprnux-configs/skel/hypr/hyprnux/shortcut-overrides.lua" "$pkgdir/etc/skel/.config/hypr/hyprnux/shortcut-overrides.lua"
+    install -Dm644 "$startdir/../hyprnux-configs/skel/hyprnux/special-workspaces.json" "$pkgdir/etc/skel/.config/hyprnux/special-workspaces.json"
+    install -Dm644 "$startdir/../hyprnux-configs/skel/hyprnux/keybinds.json" "$pkgdir/etc/skel/.config/hyprnux/keybinds.json"
+    install -Dm644 "$startdir/../hyprnux-configs/skel/hyprnux/shortcuts.d/hyprnux-special-workspaces.json" "$pkgdir/etc/skel/.config/hyprnux/shortcuts.d/hyprnux-special-workspaces.json"
+
+    # Hyprnux's base Hyprland config, loaded with require("/usr/share/hyprnux/hyprland/hyprland"):
+    # the entry, lib/, defaults/, types/ and scripts/, as a tree (a new file needs no change here).
+    local base="$pkgdir/usr/share/hyprnux/hyprland"
+    install -dm755 "$base"
+    while IFS= read -r -d '' f; do
+        install -Dm644 "$src/hyprland/$f" "$base/$f"
+    done < <(cd "$src/hyprland" && find . -name '*.lua' -type f -printf '%P\0')
+    for f in "$src"/hyprland/scripts/*.sh; do
+        install -Dm755 "$f" "$base/scripts/$(basename "$f")"
+    done
+
+    # The binds catalog Settings reads (the source of defaults/binds/catalog.lua). The Settings
+    # utility and the pages of this configuration, with their translations, are the package
+    # hyprnux-hyprland-settings's.
+    install -Dm644 "$src/shortcuts.d/hyprnux-configs.json" "$pkgdir/usr/share/hyprnux/shortcuts.d/hyprnux-configs.json"
+
+    # Drop-in directories the base loads: packages (layer 2), this machine (layer 3). Shipped
+    # empty, so Hyprland watches them from the start.
+    install -dm755 "$pkgdir/usr/share/hyprnux/hyprland.d" "$pkgdir/etc/hyprnux/hyprland.d"
+
+    # The reload guard: pacman hooks that pause Hyprland's config autoreload in running sessions
+    # while a transaction changes what the base loads (this package, the drop-in dirs, the
+    # /etc/xdg entry), then reload each session once; their script is not for users, so not in PATH.
+    for f in "$src"/libalpm/hooks/*.hook; do
+        install -Dm644 "$f" "$pkgdir/usr/share/libalpm/hooks/$(basename "$f")"
+    done
+    install -Dm755 "$src/libalpm/hyprnux-hyprland-reload-guard" "$pkgdir/usr/lib/hyprnux/hyprnux-hyprland-reload-guard"
+
+    # systemd user units, as a tree: hyprnux-session.target (started by defaults/session.lua), the
+    # units and drop-ins of its services, and the vendor links of hyprnux-session.target.wants/,
+    # which stay symlinks (a unit a link names is enabled for every user; `mask` turns it off).
+    local units="$pkgdir/usr/lib/systemd/user"
+    while IFS= read -r -d '' f; do
+        if [[ -L $src/systemd/$f ]]; then
+            install -dm755 "$units/$(dirname "$f")"
+            ln -s "$(readlink "$src/systemd/$f")" "$units/$f"
+        else
+            install -Dm644 "$src/systemd/$f" "$units/$f"
+        fi
+    done < <(cd "$src/systemd" && find . \( -type f -o -type l \) -printf '%P\0')
+}

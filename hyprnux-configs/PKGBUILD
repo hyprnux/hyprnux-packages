@@ -1,0 +1,74 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Hyprnux's defaults outside Hyprland: the fish shell setup and the foot terminal defaults. The
+# Hyprland configuration in this folder is packaged by ../hyprnux-hyprland.
+pkgname=hyprnux-configs
+pkgver=1.0.1
+pkgrel=1
+pkgdesc="Hyprnux defaults outside Hyprland: the fish shell and foot terminal setup"
+arch=('any')
+url="https://hyprnux.org"
+license=('GPL-3.0-or-later')
+# starship draws fish's prompt and eza its ls (vendor_conf.d/hyprnux.fish); without them fish
+# keeps its own prompt and ls. zoxide gives it z, fzf its Ctrl+R, Ctrl+T and Alt+C keys, bat the
+# preview of Ctrl+T; ripgrep and fd are the search tools the terminal page presents. The
+# prompt's icons come from the Nerd font foot's defaults name.
+depends=('fish' 'starship' 'eza' 'zoxide' 'fzf' 'bat' 'ripgrep' 'fd')
+optdepends=('ttf-jetbrains-mono-nerd: the font of foot and the icons of the prompt and ls')
+# Not in backup: the vendor files of /usr/share (fish's vendor_conf.d and vendor_functions.d,
+# foot's hyprnux.ini, starship.toml). They follow the package and a user overrides them from
+# their own home.
+backup=(
+    'etc/hyprnux/fish-base.fish'
+    'etc/skel/.config/fish/config.fish'
+    'etc/skel/.config/foot/foot.ini'
+    'etc/skel/.config/hyprnux/appearance.json'
+    'etc/skel/.shell'
+)
+source=()
+sha256sums=()
+
+package() {
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # fish's defaults, which fish loads itself from its vendor directories, and the starter
+    # config.fish of a new account. fish-base.fish stays, empty, for the older accounts whose
+    # config.fish still sources it.
+    local _src="$startdir/airootfs"
+    install -Dm644 "$_src/usr/share/fish/vendor_conf.d/hyprnux.fish" "$pkgdir/usr/share/fish/vendor_conf.d/hyprnux.fish"
+    install -Dm644 "$_src/usr/share/fish/vendor_functions.d/mkcd.fish" "$pkgdir/usr/share/fish/vendor_functions.d/mkcd.fish"
+    install -Dm644 "$_src/usr/share/fish/vendor_functions.d/extract.fish" "$pkgdir/usr/share/fish/vendor_functions.d/extract.fish"
+    install -Dm644 "$_src/etc/hyprnux/fish-base.fish" "$pkgdir/etc/hyprnux/fish-base.fish"
+    install -Dm644 "$_src/etc/skel/.config/fish/config.fish" "$pkgdir/etc/skel/.config/fish/config.fish"
+    # foot's defaults, and the starter foot.ini of a new account that includes them. The starter
+    # is copied only when an account is created: an existing account is left as it is.
+    install -Dm644 "$_src/usr/share/hyprnux/foot/hyprnux.ini" "$pkgdir/usr/share/hyprnux/foot/hyprnux.ini"
+    install -Dm644 "$_src/etc/skel/.config/foot/foot.ini" "$pkgdir/etc/skel/.config/foot/foot.ini"
+    # The prompt's look (starship), which vendor_conf.d/hyprnux.fish points starship at unless the
+    # user has their own ~/.config/starship.toml or STARSHIP_CONFIG.
+    install -Dm644 "$_src/usr/share/hyprnux/starship/starship.toml" "$pkgdir/usr/share/hyprnux/starship/starship.toml"
+    # fzf's Ctrl+T preview (bat in the desktop's light or dark colors), which
+    # vendor_conf.d/hyprnux.fish runs with sh.
+    install -Dm644 "$_src/usr/share/hyprnux/fzf/preview.sh" "$pkgdir/usr/share/hyprnux/fzf/preview.sh"
+    # The default app of each file type in the Hyprland session, before any choice in Settings
+    # (the first candidate of each role in hyprland/defaults/prefs.lua).
+    install -Dm644 "$_src/usr/share/applications/hyprland-mimeapps.list" "$pkgdir/usr/share/applications/hyprland-mimeapps.list"
+    # The new account's appearance: foot behind the Hyprnux Terminal glass look (Hyprglass). An
+    # existing account is left as it is: the system default does not name a look for foot.
+    install -Dm644 "$_src/etc/skel/.config/hyprnux/appearance.json" "$pkgdir/etc/skel/.config/hyprnux/appearance.json"
+    # fish as the login shell of a new account.
+    install -dm755 "$pkgdir/etc/skel"
+    echo "/usr/bin/fish" > "$pkgdir/etc/skel/.shell"
+}

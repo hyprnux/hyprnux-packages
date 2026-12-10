@@ -1,0 +1,143 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# The Hyprland utility of Hyprnux Settings, /usr/bin/hyprnux-hyprland-settings, and the Settings
+# pages that go through it: Shortcuts, Mouse, Pointer, Touchpad, Gestures, Workspaces and the
+# Hyprland part of Default apps. It is built from ../hyprnux-configs/settings-provider, whose
+# folder also builds hyprnux-hyprland (the base Lua config) and hyprnux-configs.
+# It left hyprnux-hyprland so that Settings, which asks it to write the Lua of those
+# pages, never installs without it, and never installs Hyprland either: this package needs
+# nothing but the C and Rust runtime libraries (hyprctl is run, when there is a session, from the
+# hyprland package the person has). It has no pacman hook, no unit and no reload of its own: it
+# runs only when Settings (or a shortcut) asks.
+# The version is set by Hyprnux's packaging tooling when a change is released: nothing writes
+# pkgver or pkgrel by hand.
+pkgname=hyprnux-hyprland-settings
+pkgver=1.0.1
+pkgrel=1
+pkgdesc="The Hyprland utility of Hyprnux Settings and the Settings pages that use it"
+arch=('x86_64')
+url="https://hyprnux.org"
+license=('GPL-3.0-or-later')
+depends=(
+    'glibc'                  # a Rust binary
+    'gcc-libs'               # the same: libgcc_s
+)
+# Until 1.0.0-3 hyprnux-hyprland shipped this utility and these pages itself:
+# installed beside them, this package would own the same files. The conflict
+# makes pacman update both in one transaction, and does not remove hyprnux-hyprland (the desktop
+# needs it). Written by hand: Hyprnux's packaging tooling rewrites pkgver, pkgrel and epoch only.
+conflicts=('hyprnux-hyprland<=1.0.0-3')
+# lua: the utility's tests read the base's Lua with an interpreter (they say they are skipped
+# without one).
+checkdepends=('lua')
+# gnupg (gpgv) and jq: scripts/settings-pages-hook.sh, at the end of
+# package(), checks the cached signature of the Settings pages against
+# their anchor (scripts/sign-pages.sh --reuse-only).
+makedepends=('cargo' 'rust' 'gnupg' 'jq')
+source=()
+sha256sums=()
+
+# The Settings utility is built out of tree (`$srcdir/target`) against its committed Cargo.lock,
+# as Settings is: prepare() fetches its crates with the network, build() and check() run
+# offline from them (`--frozen`).
+prepare() {
+    cargo fetch --locked --manifest-path "$startdir/../hyprnux-configs/settings-provider/Cargo.toml" \
+        --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen \
+        --manifest-path "$startdir/../hyprnux-configs/settings-provider/Cargo.toml"
+}
+
+# The utility's tests build in a folder of their own, so the installed binary stays the one
+# build() made. In a release build its fake compositor does not exist: its CLI tests that need
+# it are debug-only, and a_release_build_refuses_the_fixture checks the binary refuses it.
+# hyprnux-inputs: docs/standard/examples/provider-protocol/conformance.json -- the provider conformance lines the utility's tests check (settings-provider/src/provider.rs)
+# The utility's tests also read, in the checkout, the shortcut catalogs of the base and of the shell (catalog.rs, generate.rs, checker.rs, tests/cli.rs: every packages/*/shortcuts.d, against the pages' categories, and a golden that counts two sources).
+# hyprnux-inputs: packages/hyprnux-configs/shortcuts.d packages/hyprnux-shell/shortcuts.d -- the two catalogs those tests read (hyprnux-configs is read whole already; the shell's is another component's)
+check() {
+    CARGO_TARGET_DIR="$srcdir/target-check" cargo test --release --frozen \
+        --manifest-path "$startdir/../hyprnux-configs/settings-provider/Cargo.toml"
+    # The Window modes page names its provider wrapper by the wrapper's hash.
+    local base="$startdir/../hyprnux-configs"
+    [[ $(jq -r '.providers["hyprnux-window-modes"].sha256' "$base/settings.d/hyprnux-configs/desktop/window-modes.json") \
+        == "$(sha256sum "$base/settings-provider/packaging/window-modes-provider" | cut -d' ' -f1)" ]]
+}
+
+# _pages_hook ARGUMENT...: runs Hyprnux's Settings pages hook, the last
+# command of package(). The hook belongs to Hyprnux's packaging tooling, in
+# scripts/ at the top of the tree this folder is built in. Built by that
+# tooling the hook is there and its failure fails the build. Built alone from
+# an export of this recipes folder (README) there is no such tree: the hook is
+# skipped, said so, and the build goes on; the page then ships without its
+# attestation and Settings keeps it locked. Inside a folder named packages/
+# (every tree the tooling builds from) a hook that is missing or not
+# executable is a broken tree: it fails, it is never a skip.
+_pages_hook() {
+    local hook="$startdir/../../scripts/settings-pages-hook.sh"
+    if [[ -x $hook ]]; then
+        "$hook" "$@" || return 1
+    elif [[ ${startdir%/*} == */packages ]]; then
+        printf '==> ERROR: %s\n' "settings-pages-hook.sh is missing or not executable in the tree this folder is built in (packages/): the packaging tree is broken" >&2
+        return 1
+    else
+        printf '==> WARNING: %s\n' "settings-pages-hook.sh is not here (it belongs to Hyprnux's packaging tooling): skipped, the page ships without its attestation and stays locked in Settings" >&2
+    fi
+}
+
+package() {
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    # The Settings utility, the one program Settings' Shortcuts page runs: at the path
+    # Settings names (shortcuts::UTILITY), owned by root, since Settings refuses it otherwise.
+    install -Dm755 "$srcdir/target/release/hyprnux-hyprland-settings" "$pkgdir/usr/bin/hyprnux-hyprland-settings"
+
+    # The provider of the Window modes page (desktop/window-modes.json): a 4-line sh wrapper that
+    # runs the utility's `window-modes-provider`, at the path the page names, with the hash the page
+    # holds (check() compares them).
+    install -Dm755 "$startdir/../hyprnux-configs/settings-provider/packaging/window-modes-provider" \
+        "$pkgdir/usr/lib/hyprnux-hyprland-settings/window-modes-provider"
+
+    # Settings' pages of the Hyprland configuration with their translations: the Shortcuts page
+    # (keyboard/shortcuts.json), the Mouse, Pointer, Touchpad and Gestures pages (pointing/),
+    # the Workspaces page (desktop/workspaces.json), the extension that adds the
+    # volume mixer and task manager to Settings' Default apps page (apps/default-apps-hyprland.json)
+    # and the translations of the catalog's labels, as a tree, at the path they always had.
+    # No link may ship with them: Hyprnux's packaging tooling checks that before the build.
+    local src="$startdir/../hyprnux-configs"
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-configs"
+    install -dm755 "$pages"
+    cp -r --no-preserve=ownership,mode "$src/settings.d/hyprnux-configs/." "$pages/"
+    find "$pages" -type d -exec chmod 755 {} +
+    find "$pages" -type f -exec chmod 644 {} +
+
+    # Last, once the pages and their catalogs are in $pkgdir: the attestation
+    # of its Settings pages (the Mouse, Pointer, Touchpad and
+    # Gestures pages, the Workspaces page and the Default apps
+    # extension, version 1 files of org.hyprnux.settings),
+    # written by the Settings of the same commit, and its signature put back
+    # from build/attestations/ when the page digest is signed already. It
+    # never asks and never signs; when Hyprnux's packaging tooling (not part
+    # of this repository) built it without a signing key, it says why and
+    # attests nothing, and it fails on a version 1 file of an app reserved
+    # for Hyprnux. The Shortcuts page, version 0, is
+    # never attested. Built alone, without that tooling, _pages_hook says it
+    # skips the hook, and the version 1 pages ship without their attestation
+    # and stay locked.
+    _pages_hook "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-configs
+}
