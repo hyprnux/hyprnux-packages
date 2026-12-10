@@ -183,6 +183,8 @@ check() {
     # The page names the provider wrapper by its hash.
     [[ $(jq -r '.providers["hyprnux-camera-toml"].sha256' settings.d/page.json) \
         == "$(sha256sum packaging/settings/settings-provider | cut -d' ' -f1)" ]]
+    [[ $(jq -r '.providers["hyprnux-camera-sensor-toml"].sha256' settings.d/sensor.json) \
+        == "$(sha256sum packaging/settings/settings-provider | cut -d' ' -f1)" ]]
     # The shipped settings file, presets, per-sensor files and per-sensor
     # defaults (read there as the sensor level, so a refused key fails) are
     # valid.
@@ -250,6 +252,7 @@ package() {
     # The Camera page of Settings and its translations.
     local page=/usr/share/hyprnux/settings.d/hyprnux-camera
     install -Dm644 settings.d/page.json "$pkgdir$page/page.json"
+    install -Dm644 settings.d/sensor.json "$pkgdir$page/sensor.json"
     install -Dm644 settings.d/locales/en.json "$pkgdir$page/locales/en.json"
     install -Dm644 settings.d/locales/fr.json "$pkgdir$page/locales/fr.json"
 
