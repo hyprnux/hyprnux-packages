@@ -158,8 +158,6 @@ check() {
     # The direct V4L2 IR capture and its media-controller setup.
     cargo test --frozen --release -p gaze-vision --lib -- camera::
     scripts/check-pam-link.sh "$srcdir/target/release/libpam_gaze.so"
-    # The test build is not packaged; its disk goes back.
-    rm -rf -- "$CARGO_TARGET_DIR"
 }
 
 _fail() {
