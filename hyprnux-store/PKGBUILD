@@ -27,6 +27,15 @@ fi
 # own version, so an installed store can always install, update and remove,
 # and install an AUR package it built under the person's account. Neither
 # goes into a repository or an image until the helper is approved.
+#
+# The app's package also ships the activation service's pieces: its two user
+# units, the Settings provider (provider/, a crate of its own, installed as
+# /usr/lib/hyprnux-store-settings/settings-provider) and the technical page
+# that names that provider by its SHA-256 (docs/activation-service.md). The
+# page holds zeros in the repository; package() writes the hash of the
+# installed program into it. It is a version 1 page of an app reserved for
+# Hyprnux: Settings opens it only attested and signed, so package() ends
+# with Hyprnux's Settings pages hook.
 pkgbase=hyprnux-store
 pkgname=(hyprnux-store hyprnux-store-helper)
 pkgver=1.0.1
@@ -35,13 +44,19 @@ arch=('x86_64')
 url="https://hyprnux.org"
 # The app and its root helper: GPL-3.0-or-later.
 license=('GPL-3.0-or-later')
-makedepends=('cargo' 'rust')
+# gnupg (gpgv) and jq: the pages hook, at the end of package(), checks the
+# cached signature of the technical page against its anchor; package() itself
+# writes the provider's hash into that page with jq.
+makedepends=('cargo' 'rust' 'gnupg' 'jq')
 # The bus tests start a private dbus-daemon.
 checkdepends=('dbus')
 # ring (TLS, `net` feature) builds C through the cc crate: makepkg's
 # -flto=auto CFLAGS turn those objects into GCC LTO bytecode that rustc's
-# link does not take. No -debug package.
-options=('!lto' '!debug')
+# link does not take. No -debug package. !strip: the technical page names the
+# Settings provider by the SHA-256 of the program package() installs, and
+# makepkg must not change that binary afterwards, so makepkg strips nothing
+# (the provider's release profile strips it, provider/Cargo.toml).
+options=('!lto' '!debug' '!strip')
 source=()
 sha256sums=()
 
@@ -58,12 +73,13 @@ _entry_points=(
     hyprnux-store-commit
 )
 
-# Crates fetched once, against the committed Cargo.lock; every later cargo
-# run is offline.
+# Crates fetched once, against the committed Cargo.lock of each crate (the
+# Store, the Flathub file's reader and the Settings provider: three graphs);
+# every later cargo run is offline.
 prepare() {
     cd "$startdir"
     local m
-    for m in Cargo.toml flathub-file/Cargo.toml; do
+    for m in Cargo.toml flathub-file/Cargo.toml provider/Cargo.toml; do
         cargo fetch --locked --manifest-path "$m" --target "$(rustc --print host-tuple)"
     done
 }
@@ -91,6 +107,11 @@ build() {
     # Built last, so target/release holds these and not the `net` ones.
     cargo build --frozen --release --no-default-features \
         "${_entry_points[@]/#/--bin=}"
+    # The Settings provider: a crate of its own (its own workspace and
+    # Cargo.lock), built in a folder of its own, so target/release keeps
+    # holding what the release gate checked.
+    CARGO_TARGET_DIR="$srcdir/target-provider" cargo build --frozen --release \
+        --manifest-path provider/Cargo.toml
 }
 
 # The tests build in a folder of their own: with dev-dependencies on, cargo
@@ -106,6 +127,32 @@ check() {
     HYPRNUX_FLATHUB_FILE_TEST_DIR="$srcdir/flathub-file-tests" \
         CARGO_TARGET_DIR="$srcdir/target-flathub-file-check" cargo test --frozen --release \
         --manifest-path flathub-file/Cargo.toml
+    # The Settings provider's tests, in a folder of their own: they work in
+    # trees of their own, never the real system, and the installed program
+    # stays the one build() made.
+    CARGO_TARGET_DIR="$srcdir/target-provider-check" cargo test --frozen --release \
+        --manifest-path provider/Cargo.toml
+}
+
+# _pages_hook ARGUMENT...: runs Hyprnux's Settings pages hook, the last
+# command of package_hyprnux-store(). The hook belongs to Hyprnux's packaging
+# tooling, in scripts/ at the top of the tree this folder is built in. Built
+# by that tooling the hook is there and its failure fails the build. Built
+# alone from an export of this recipes folder (README) there is no such tree:
+# the hook is skipped, said so, and the build goes on; the page then ships
+# without its attestation and Settings keeps it locked. Inside a folder named
+# packages/ (every tree the tooling builds from) a hook that is missing or not
+# executable is a broken tree: it fails, it is never a skip.
+_pages_hook() {
+    local hook="$startdir/../../scripts/settings-pages-hook.sh"
+    if [[ -x $hook ]]; then
+        "$hook" "$@" || return 1
+    elif [[ ${startdir%/*} == */packages ]]; then
+        printf '==> ERROR: %s\n' "settings-pages-hook.sh is missing or not executable in the tree this folder is built in (packages/): the packaging tree is broken" >&2
+        return 1
+    else
+        printf '==> WARNING: %s\n' "settings-pages-hook.sh is not here (it belongs to Hyprnux's packaging tooling): skipped, the page ships without its attestation and stays locked in Settings" >&2
+    fi
 }
 
 package_hyprnux-store() {
@@ -154,10 +201,17 @@ package_hyprnux-store() {
     install -Dm644 data/systemd/hyprnux-store-schedule.service "$units/hyprnux-store-schedule.service"
     install -Dm644 data/systemd/hyprnux-store-schedule.path "$units/hyprnux-store-schedule.path"
     install -Dm644 data/systemd/hyprnux-store-autoupdate.service "$units/hyprnux-store-autoupdate.service"
+    # The activation service (a page asks, the path unit starts the service,
+    # which installs and turns on the package the request names), joined to
+    # the session the same way.
+    install -Dm644 data/systemd/hyprnux-store-activation.service "$units/hyprnux-store-activation.service"
+    install -Dm644 data/systemd/hyprnux-store-activation.path "$units/hyprnux-store-activation.path"
     install -dm755 "$units/hyprnux-session.target.wants"
     ln -s ../hyprnux-store-updates.timer "$units/hyprnux-session.target.wants/hyprnux-store-updates.timer"
     ln -s ../hyprnux-store-schedule.path "$units/hyprnux-session.target.wants/hyprnux-store-schedule.path"
     ln -s ../hyprnux-store-schedule.service "$units/hyprnux-session.target.wants/hyprnux-store-schedule.service"
+    ln -s ../hyprnux-store-activation.path "$units/hyprnux-session.target.wants/hyprnux-store-activation.path"
+    ln -s ../hyprnux-store-activation.service "$units/hyprnux-session.target.wants/hyprnux-store-activation.service"
 
     # The launcher entry and the bus activation it names (DBusActivatable):
     # the notification's « Open » and a second launch reach the one store.
@@ -182,6 +236,37 @@ package_hyprnux-store() {
     cp -r --no-preserve=ownership,mode "$src/." "$pages/"
     find "$pages" -type d -exec chmod 755 {} +
     find "$pages" -type f -exec chmod 644 {} +
+
+    # The Settings provider, at the path the technical page names: root's,
+    # 755, and never changed after the hash below is taken (!strip above).
+    install -Dm755 "$srcdir/target-provider/release/settings-provider" \
+        "$pkgdir/usr/lib/hyprnux-store-settings/settings-provider"
+    # The technical page names the provider by its SHA-256. The page in the
+    # repository holds zeros; the installed page holds the hash of the
+    # installed program.
+    local provider
+    provider=$(sha256sum "$pkgdir/usr/lib/hyprnux-store-settings/settings-provider")
+    jq --arg provider "${provider%% *}" '.providers.activation.sha256 = $provider' \
+        "$src/activation.json" >"$pages/activation.json"
+    chmod 644 "$pages/activation.json"
+    # The hash is a real one, never the zeros the page holds here.
+    jq -e '.providers.activation.sha256
+        | test("^[0-9a-f]{64}$") and (test("^0+$") | not)' \
+        "$pages/activation.json" >/dev/null
+
+    # The packages the Store can turn on are entries in this folder, shipped
+    # by whoever ships the package; the Store ships none, so it is empty.
+    install -dm755 "$pkgdir/usr/share/hyprnux/store/activation.d"
+
+    # Last, once the pages and their catalogs are in $pkgdir: the attestation
+    # of the technical page, and its signature put back from the cache when
+    # its digest is signed already. It never asks and never signs; without
+    # Hyprnux's packaging tooling signing the build it fails the package,
+    # since a version 1 page of org.hyprnux.store would stay locked. Built
+    # alone, without that tooling, _pages_hook says it skips the hook and the
+    # page stays locked.
+    _pages_hook "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-store
 }
 
 package_hyprnux-store-helper() {
