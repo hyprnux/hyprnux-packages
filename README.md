@@ -17,7 +17,7 @@ is in another repository.
 - `hyprnux-store` and `hyprnux-store-editorial`:
   [hyprnux/hyprnux-store](https://github.com/hyprnux/hyprnux-store), each in
   the folder of its name, at the tag of the `hyprnux-store` recipe's `pkgver`.
-- `hyprnux-camera`, `hyprnux-camera-dkms`, `hyprnux-camera-ir-dkms`,
+- `hyprnux-camera-dkms`, `hyprnux-camera-ir-dkms`,
   `hyprnux-camera-relay`, `hyprnux-camera-stack`, `hyprnux-camera-tuning`,
   `hyprnux-gaze` and `hyprnux-gaze-profile-ipu6-hm1092`:
   [hyprnux/hyprnux-camera](https://github.com/hyprnux/hyprnux-camera), each

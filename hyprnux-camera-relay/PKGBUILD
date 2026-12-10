@@ -93,7 +93,7 @@ source=("v4l2-relayd-$_relayd_commit.tar.gz::https://gitlab.com/vicamo/v4l2-rela
         'README.md')
 sha256sums=('91508d29125392c331ec2d6c30093c1034d19e88efddac9502ac61e70de86595'
             '4319cce15ebfd89ee5c2532db3195a9da4571b049341ca1e5f1d7ecd4768ab33'
-            'a0e0b95179204d5fdc2ee695ffc4a22af8d0afbdf1d3e80dfb43429aba8b4753'
+            '2927b5b11861f58eed931049c8749057ac659710f020a3775c184bddce104f8d'
             'ad27a3584bd31ba6d58ee7c9adcca94538da1c77e377e8360e970daafff60c52'
             'e6c7a6b71c5d2027d5457f4bf4c42683374a9f0f439828e87a97e4bf527e68c2'
             'e20a0ba55d40640781b136c3095454a00f5208e817b7d77e3c1fe82f9d9bb167'
@@ -102,7 +102,7 @@ sha256sums=('91508d29125392c331ec2d6c30093c1034d19e88efddac9502ac61e70de86595'
             'd61b235db71af64a85f0244fb1a7db1e5886545e32187a4edc244a376ee0937e'
             '5ba175b3b96e34fc65ca1cc3bda6c3a4a65d8bbecdda03e342a9a433312280ee'
             '4023e2a53ad9bc4093970d39207e2cacba120a345c0d862a178753008d672fdd'
-            '2e1ee3592ba152416a869fe2d06d29935b99b0508fe1b8e1e353a2ed6b2eaaba')
+            '72f459b9292c19fcee0e3d76ee6e0b0fdd0a4ef077e6401762ca03af23abf031')
 
 build() {
     # The archive's top folder: v4l2-relayd-<commit>.
