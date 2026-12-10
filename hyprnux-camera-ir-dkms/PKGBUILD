@@ -21,12 +21,14 @@ unset _d
 #   (horizontal_flip and vertical_flip, 0/0 by default), test pattern
 #   written again once the sensor streams, illuminator_keepalive (a press
 #   keeps the illuminator 10 s more, the 10 s limit stays).
-# Every source is a file of this folder (no download). dkms.conf builds for
-# 7.3.x kernels only (BUILD_EXCLUSIVE_KERNEL): the driver was built and
-# checked against 7.3.4 only, so a new kernel series needs this package
-# checked again. hyprnux-camera-ir-dkms.install says so at each install
-# and update when no installed kernel is of that series. hm1092.c also builds
-# against the 7.4 pad operations (client_info argument, LINUX_VERSION_CODE).
+# Every source is a file of this folder (no download). dkms.conf builds only
+# for the kernel series listed in kernel-series (BUILD_EXCLUSIVE_KERNEL, set
+# by package() from that list): a series enters the list once this package
+# has been built against a kernel of it. hyprnux-camera-ir-dkms.install says
+# so at each install and update when no installed kernel is of a listed
+# series, and for each installed kernel of such a series that has no headers.
+# hm1092.c also builds against the 7.4 pad operations (client_info argument,
+# LINUX_VERSION_CODE).
 # A new driver: a drivers/<driver>/ folder (Kbuild, sources), its lines in
 # dkms.conf and Kbuild, and the sum of each of its files in _tree_sha256sums.
 # pkgver: the date, then .N for a second release of a day.
@@ -38,12 +40,21 @@ pkgdesc="Hyprnux infrared camera driver for Linux 7.3 (DKMS), one folder per dri
 arch=('any')
 url="https://hyprnux.org"
 license=('GPL-2.0-only')
+# linux-headers: pacman's DKMS hook builds only for a kernel whose headers are
+# installed, and ends in success when it builds nothing. These are the headers
+# of Arch's linux, the default kernel. linux-lts-headers is only optional:
+# nobody gets LTS headers for a kernel they do not have. A machine that boots
+# linux-lts installs them, or another kernel's headers by hand; the .install
+# names the package for each kernel of a listed series that has none.
 depends=('dkms' 'linux-headers')
+optdepends=('linux-lts-headers: build the infrared camera driver for the linux-lts kernel')
 options=('!debug' '!strip')
 install=hyprnux-camera-ir-dkms.install
 source=(dkms.conf
+        kernel-series
         Kbuild)
-sha256sums=('f25c3b3d3c465187d109dce8ef64a7b303a9b28f6bbedc3b9d8f1a5ea56eeaf1'
+sha256sums=('40ba1afcdf2b0e1a6824d872c490eccb9878e05e8d64bc43aa959df9ca8a11cd'
+            'ffaaed0500efbe75a6ff995c7df35e7f054393483b70b180610d41c9dd1055da'
             'c0be464664932adac6ff7b944de68c0c99a3268db72e766dd30ff762857051ef')
 # Every file of the DKMS tree but dkms.conf, as built and checked against
 # 7.3.4-arch1-2 (README.md, « Proof: srcversion »).
@@ -88,7 +99,36 @@ package() {
     for dir in tree/*/; do
         install -Dm644 "$dir"* -t "$dest/${dir#tree/}"
     done
-    sed -e "s/@PKGVER@/$pkgver/" dkms.conf > "$srcdir/dkms.conf.out"
+    # BUILD_EXCLUSIVE_KERNEL: the series of kernel-series (one MAJOR.MINOR per
+    # line, blank and # lines ignored) as one expression, which DKMS matches
+    # to the kernel version with bash's =~. A list that is missing, empty or
+    # malformed fails the build.
+    local line series kernel_re kernel_re_sed
+    if [[ ! -f $srcdir/kernel-series ]]; then
+        printf '==> ERROR: %s\n' "kernel-series is missing" >&2
+        return 1
+    fi
+    series=
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line#"${line%%[![:space:]]*}"}
+        line=${line%"${line##*[![:space:]]}"}
+        if [[ -z $line || $line == '#'* ]]; then
+            continue
+        fi
+        if [[ ! $line =~ ^[0-9]+\.[0-9]+$ ]]; then
+            printf '==> ERROR: %s\n' "kernel-series: \"$line\" is not a MAJOR.MINOR series" >&2
+            return 1
+        fi
+        series+="${series:+|}${line%%.*}\\.${line#*.}"
+    done < "$srcdir/kernel-series"
+    if [[ -z $series ]]; then
+        printf '==> ERROR: %s\n' "kernel-series lists no kernel series" >&2
+        return 1
+    fi
+    kernel_re="^(${series})\\."
+    kernel_re_sed=$(printf '%s\n' "$kernel_re" | sed 's/[\\&|]/\\&/g')
+    sed -e "s/@PKGVER@/$pkgver/" -e "s|@KERNEL_SERIES_RE@|$kernel_re_sed|" dkms.conf > "$srcdir/dkms.conf.out"
     grep -qxF "PACKAGE_VERSION=\"$pkgver\"" "$srcdir/dkms.conf.out"
+    grep -qxF "BUILD_EXCLUSIVE_KERNEL=\"$kernel_re\"" "$srcdir/dkms.conf.out"
     install -Dm644 "$srcdir/dkms.conf.out" "$dest/dkms.conf"
 }

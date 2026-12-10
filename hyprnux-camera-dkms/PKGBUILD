@@ -34,11 +34,13 @@ unset _d
 # 0006 (ov08x40) and 0007 (intel_cvs) add the client_info argument that Linux
 # 7.4 gives .set_fmt and .get_selection, under LINUX_VERSION_CODE: the 7.3
 # build is unchanged. hyprnux-camera-dkms.install says at each install and
-# update when no installed kernel is of the 7.3 series.
+# update when no installed kernel is of a series of kernel-series, and for
+# each installed kernel of such a series that has no headers.
 # The sources are the files of the stable tree at tag v7.3.4, the ones Arch's
 # linux 7.3.4.arch1-1 builds without patching them. dkms.conf builds every
-# driver for 7.3.x kernels only (BUILD_EXCLUSIVE_KERNEL): each new kernel
-# series needs this package redone from that series' files.
+# driver only for the kernel series listed in kernel-series
+# (BUILD_EXCLUSIVE_KERNEL, set by package() from that list): a series enters
+# the list once this package has been built against a kernel of it.
 # A new driver: a drivers/<driver>/ folder (Kbuild, patches), its sources
 # below and in prepare(), its lines in dkms.conf and Kbuild, and the sum of
 # each file its patches change in _patched_sha256sums.
@@ -57,9 +59,13 @@ license=('GPL-2.0-only')
 # droplet camera-ov08x40-cvs installs the service next to them.
 # linux-headers, as in hyprnux-camera-ir-dkms: pacman's DKMS hook
 # builds only for a kernel whose headers are installed, and ends in success
-# when it builds nothing. These are the headers of Arch's linux; a machine
-# that boots linux-zen or linux-lts needs that kernel's headers as well.
+# when it builds nothing. These are the headers of Arch's linux, the default
+# kernel. linux-lts-headers is only optional: nobody gets LTS headers for a
+# kernel they do not have. A machine that boots linux-lts installs them, or
+# another kernel's headers (linux-zen-headers, ...) by hand; the .install
+# names the package for each kernel of a listed series that has none.
 depends=('dkms' 'linux-headers')
+optdepends=('linux-lts-headers: build the camera drivers for the linux-lts kernel')
 replaces=('hyprnux-camera-ov08x40' 'hyprnux-ov08x40-dkms' 'hyprnux-intel-cvs-dkms')
 conflicts=('hyprnux-camera-ov08x40' 'hyprnux-ov08x40-dkms' 'hyprnux-intel-cvs-dkms')
 options=('!debug' '!strip')
@@ -70,12 +76,14 @@ source=("ov08x40-$_kver.c::$_stable/ov08x40.c?h=v$_kver"
         "intel-cvs-v4l2-$_kver.c::$_stable/cvs/v4l2.c?h=v$_kver"
         "intel-cvs-icvs-$_kver.h::$_stable/cvs/icvs.h?h=v$_kver"
         dkms.conf
+        kernel-series
         Kbuild)
 sha256sums=('a940b5257891cddf4df92030b9414e9c2db2f682614ff9c4452a7dbd2065b65b'
             'cce0c302da894c8dd478504e77c55a1a7ade84095eedae36dea269ca8d3f3ee4'
             'cc7acb016ea6c968554592caebf58241216143dab815a6ecb94f95db653b571b'
             '75aff5076a24910b9a33e27e74e983b95eb76adcdfc3107f904f0b5f92895ccb'
-            '7f7899b275550dbdbae718dd1c786aa2512d14176b4cc53dff9c925bcf81e2ad'
+            '2041907ff2c660ce41d0eabe0a7537f8917aeab92d655743738f7508b4be0471'
+            'bfc2462d990c56023500008144606ee4b733c1eb47a624250367a7ee4627eb80'
             'f64668e4aaf377f51be8b109eafb5cff233fe53690a7f9946e59b701a6663d17')
 # The files the patches change, in the DKMS tree: the sources built and
 # checked against 7.3.4-arch1-1 (README.md, « Proof: srcversion »).
@@ -121,7 +129,36 @@ package() {
     for dir in tree/*/; do
         install -Dm644 "$dir"* -t "$dest/${dir#tree/}"
     done
-    sed -e "s/@PKGVER@/$pkgver/" dkms.conf > "$srcdir/dkms.conf.out"
+    # BUILD_EXCLUSIVE_KERNEL: the series of kernel-series (one MAJOR.MINOR per
+    # line, blank and # lines ignored) as one expression, which DKMS matches
+    # to the kernel version with bash's =~. A list that is missing, empty or
+    # malformed fails the build.
+    local line series kernel_re kernel_re_sed
+    if [[ ! -f $srcdir/kernel-series ]]; then
+        printf '==> ERROR: %s\n' "kernel-series is missing" >&2
+        return 1
+    fi
+    series=
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line#"${line%%[![:space:]]*}"}
+        line=${line%"${line##*[![:space:]]}"}
+        if [[ -z $line || $line == '#'* ]]; then
+            continue
+        fi
+        if [[ ! $line =~ ^[0-9]+\.[0-9]+$ ]]; then
+            printf '==> ERROR: %s\n' "kernel-series: \"$line\" is not a MAJOR.MINOR series" >&2
+            return 1
+        fi
+        series+="${series:+|}${line%%.*}\\.${line#*.}"
+    done < "$srcdir/kernel-series"
+    if [[ -z $series ]]; then
+        printf '==> ERROR: %s\n' "kernel-series lists no kernel series" >&2
+        return 1
+    fi
+    kernel_re="^(${series})\\."
+    kernel_re_sed=$(printf '%s\n' "$kernel_re" | sed 's/[\\&|]/\\&/g')
+    sed -e "s/@PKGVER@/$pkgver/" -e "s|@KERNEL_SERIES_RE@|$kernel_re_sed|" dkms.conf > "$srcdir/dkms.conf.out"
     grep -qxF "PACKAGE_VERSION=\"$pkgver\"" "$srcdir/dkms.conf.out"
+    grep -qxF "BUILD_EXCLUSIVE_KERNEL=\"$kernel_re\"" "$srcdir/dkms.conf.out"
     install -Dm644 "$srcdir/dkms.conf.out" "$dest/dkms.conf"
 }

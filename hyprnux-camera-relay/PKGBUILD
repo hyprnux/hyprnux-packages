@@ -55,6 +55,7 @@ _relayd_commit=d6ec36aae87e765eddef8308f0f58c7b5be95ad7
 # installs brings the node; without one the relay waits, asleep.
 depends=(
   'v4l2loopback-dkms'         # the module, built by DKMS for each kernel
+  'linux-headers'             # DKMS builds a module only for a kernel whose headers are installed (Arch's linux)
   'v4l2loopback-utils'        # v4l2loopback-ctl
   'glib2'                     # v4l2-relayd
   'gstreamer'                 # v4l2-relayd; dataurisrc (its black still frame)
@@ -69,6 +70,11 @@ depends=(
   'systemd'
   'bash'
 )
+# DKMS builds v4l2loopback only for a kernel whose headers are installed:
+# without them the virtual camera has no module on that kernel. linux-headers
+# (above) are those of Arch's linux, the default kernel; linux-lts-headers are
+# only optional, so that nobody gets LTS headers for a kernel they do not have.
+optdepends=('linux-lts-headers: build the virtual camera module for the linux-lts kernel')
 # v4l2-relayd's build: autoreconf (autoconf, automake, libtool for LT_INIT,
 # autoconf-archive for AX_CHECK_ENABLE_DEBUG), pkg-config; gcc and make come
 # with base-devel. Headers: linux/videodev2.h (linux-api-headers), glib and
