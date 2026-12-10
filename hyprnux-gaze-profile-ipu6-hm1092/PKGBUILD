@@ -26,8 +26,8 @@ unset _d
 # with hyprnux-gaze and leaves gazed disabled; the manual route, as root, is
 #   pacman -U hyprnux-gaze-*.pkg.tar.zst hyprnux-gaze-profile-ipu6-hm1092-*.pkg.tar.zst && systemctl enable --now gazed.service
 pkgname=hyprnux-gaze-profile-ipu6-hm1092
-pkgver=1.0.0
-pkgrel=2
+pkgver=1.0.1
+pkgrel=1
 epoch=1
 pkgdesc="Gaze face authentication settings for the Intel IPU6 + hm1092 IR camera: emitter, exposure, IR node and frame rotation"
 arch=('any')

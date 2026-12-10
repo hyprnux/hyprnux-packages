@@ -31,7 +31,7 @@ unset _d
 # dkms.conf and Kbuild, and the sum of each of its files in _tree_sha256sums.
 # pkgver: the date, then .N for a second release of a day.
 pkgname=hyprnux-camera-ir-dkms
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 epoch=1
 pkgdesc="Hyprnux infrared camera driver for Linux 7.3 (DKMS), one folder per driver: HM1092 sensor"

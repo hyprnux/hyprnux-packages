@@ -27,8 +27,9 @@ unset _d
 # hyprnux-desktop). Its tests are the pet's: the pet's test script builds and
 # installs the two together.
 pkgname=hyprnux-pets-pack-shasha
-pkgver=9
-pkgrel=14
+pkgver=1.0.1
+pkgrel=1
+epoch=1
 pkgdesc="Shasha pet pack for the Hyprnux shell"
 arch=('any')
 url="https://hyprnux.org"

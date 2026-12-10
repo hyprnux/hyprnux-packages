@@ -37,7 +37,7 @@ unset _d
 # what a user daemon needs. README.md has the files, the checks and the way
 # back.
 pkgname=hyprnux-camera-stack
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=2
 epoch=1
 pkgdesc="Hyprnux camera: the camera daemon with GPU image processing, and its PipeWire relay"

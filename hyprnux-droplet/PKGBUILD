@@ -15,8 +15,8 @@ unset _d
 
 pkgbase=hyprnux-droplet
 pkgname=('hyprnux-droplet' 'hyprnux-droplet-gui')
-pkgver=1.0.0
-pkgrel=3
+pkgver=1.0.1
+pkgrel=2
 pkgdesc="Hardware optimization droplets for Hyprnux"
 arch=('x86_64')
 url="https://github.com/hyprnux/hyprnux-droplet"

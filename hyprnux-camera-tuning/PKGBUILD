@@ -52,7 +52,7 @@ unset _d
 # hook) left it. README.md, « What left in 20261120.1 », says where they
 # went.
 pkgname=hyprnux-camera-tuning
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 epoch=1
 pkgdesc="Hyprnux camera defaults for the Intel IPU6: WirePlumber camera rules, PipeWire camera in browsers, camera I2C buses root only, libcamera tuning where libcamera stays"

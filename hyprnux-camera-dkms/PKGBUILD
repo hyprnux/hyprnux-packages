@@ -45,8 +45,8 @@ unset _d
 # pkgver: the kernel tag, then the date, then .N for a second release of a day.
 pkgname=hyprnux-camera-dkms
 _kver=7.3.4
-pkgver=1.0.0
-pkgrel=2
+pkgver=1.0.1
+pkgrel=1
 epoch=1
 pkgdesc="Hyprnux camera drivers fixed for Linux 7.3 (DKMS), one folder per driver: OV08X40 sensor, Intel CVS bridge"
 arch=('any')

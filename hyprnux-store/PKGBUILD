@@ -29,8 +29,8 @@ fi
 # goes into a repository or an image until the helper is approved.
 pkgbase=hyprnux-store
 pkgname=(hyprnux-store hyprnux-store-helper)
-pkgver=1.0.0
-pkgrel=4
+pkgver=1.0.1
+pkgrel=1
 arch=('x86_64')
 url="https://hyprnux.org"
 # The app and its root helper: GPL-3.0-or-later.

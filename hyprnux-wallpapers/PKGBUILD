@@ -52,7 +52,7 @@ fi
 # (the mirror).
 
 pkgname=hyprnux-wallpapers
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="Hyprnux default wallpapers"
 arch=('any')

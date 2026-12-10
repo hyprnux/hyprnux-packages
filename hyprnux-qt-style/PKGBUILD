@@ -26,8 +26,8 @@ pkgbase=hyprnux-qt-style
 # hyprnux-qt5-style is an option for Qt 5 apps: never on the ISO, never pulled
 # by hyprnux-desktop.
 pkgname=('hyprnux-qt-style' 'hyprnux-qt5-style')
-pkgver=0.1.0
-pkgrel=14
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="Hyprnux Qt widget style (Fusion base)"
 arch=('x86_64')
 url="https://hyprnux.org"

@@ -38,8 +38,8 @@ unset _d
 # of hyprnux-desktop checks that the shell and the desktop name the same
 # build of this package, and that this conflict names no later build than that one.
 pkgname=hyprnux-pets
-pkgver=1.0.0
-pkgrel=4
+pkgver=1.0.1
+pkgrel=2
 pkgdesc="Desktop pets for the Hyprnux desktop"
 # x86_64 for the program; Hyprnux's repositories are x86_64 only.
 arch=('x86_64')

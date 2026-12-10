@@ -24,8 +24,8 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
 fi
 
 pkgname=hyprnux-gtk-theme
-pkgver=1.0.0
-pkgrel=2
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="Hyprnux GTK 3 and GTK 4 themes (adw-gtk3 plus the Hyprnux glass layer)"
 arch=('any')
 url="https://hyprnux.org"

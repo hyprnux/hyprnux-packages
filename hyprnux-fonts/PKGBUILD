@@ -14,8 +14,8 @@ done
 unset _d
 
 pkgname=hyprnux-fonts
-pkgver=0.1.0
-pkgrel=9
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="DM Sans, vendored for Hyprnux's desktop-wide font (every weight with its italic), and the font rules that make DM Sans and JetBrains Mono the sans-serif and monospace families"
 arch=('any')
 url="https://hyprnux.org"

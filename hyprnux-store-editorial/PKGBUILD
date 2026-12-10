@@ -21,8 +21,8 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
 fi
 
 pkgname=hyprnux-store-editorial
-pkgver=0.1.0
-pkgrel=14
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="Hyprnux Store: the Hyprnux picks"
 arch=('any')
 url="https://hyprnux.org"

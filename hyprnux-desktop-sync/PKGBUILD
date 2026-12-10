@@ -23,8 +23,8 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
 fi
 
 pkgname=hyprnux-desktop-sync
-pkgver=1.0.0
-pkgrel=2
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="Pure generator for Hyprnux's desktop-wide font + dark/light sync (GTK/Qt/Hyprland/X11)"
 arch=('x86_64')
 url="https://hyprnux.org"

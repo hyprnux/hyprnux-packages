@@ -23,7 +23,7 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
 fi
 
 pkgname=hyprnux-palette
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="Material You color palette generator for Hyprnux (wallpaper or accent seed -> palette.json)"
 arch=('x86_64')

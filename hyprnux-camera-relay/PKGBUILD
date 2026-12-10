@@ -38,8 +38,8 @@ unset _d
 #   pinned commit, installed out of PATH. No unit, generator or modprobe file
 #   of it is installed: ours replace them.
 pkgname=hyprnux-camera-relay
-pkgver=1.0.0
-pkgrel=2
+pkgver=1.0.1
+pkgrel=1
 epoch=1
 pkgdesc="Hyprnux camera: a virtual camera fed from PipeWire on demand, for Discord and Electron apps"
 arch=('x86_64')

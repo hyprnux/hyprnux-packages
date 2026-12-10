@@ -37,7 +37,7 @@ unset _d
 # hyprnux-rebuild-with: opencv
 pkgname=hyprnux-gaze
 pkgver=0.5.1.r7.gbb56b3c
-pkgrel=19
+pkgrel=20
 _commit=bb56b3c1c55c37cf00684cb651a45f2511dcc3b3 # v0.5.1-7-gbb56b3c
 pkgdesc="Face authentication for Hyprnux: Gaze daemon, command and PAM module, IR only"
 arch=('x86_64')

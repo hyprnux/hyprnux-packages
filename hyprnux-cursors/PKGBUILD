@@ -18,8 +18,8 @@ unset _d
 # the name that follows the mode; on its own it is the dark one.
 
 pkgname=hyprnux-cursors
-pkgver=0.1.0
-pkgrel=14
+pkgver=1.0.1
+pkgrel=1
 pkgdesc="Hyprnux cursor themes, dark and light"
 arch=('any')
 url="https://hyprnux.org"

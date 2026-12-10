@@ -24,7 +24,7 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
 fi
 
 pkgname=xdg-desktop-portal-hyprnux
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="xdg-desktop-portal Settings backend publishing Hyprnux's color scheme, accent, contrast and reduced-motion"
 arch=('x86_64')
