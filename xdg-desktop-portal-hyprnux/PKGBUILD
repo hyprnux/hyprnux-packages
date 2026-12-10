@@ -26,13 +26,20 @@ fi
 pkgname=xdg-desktop-portal-hyprnux
 pkgver=1.0.1
 pkgrel=1
-pkgdesc="xdg-desktop-portal Settings backend publishing Hyprnux's color scheme, accent, contrast and reduced-motion"
+pkgdesc="xdg-desktop-portal Settings backend publishing Hyprnux's color scheme, accent, contrast and reduced-motion, and a relay for screen sharing"
 arch=('x86_64')
 url="https://hyprnux.org"
 license=('GPL-3.0-or-later')
 # xdg-desktop-portal-gtk stays: it serves every other portal interface and
 # the Settings keys we do not publish (fonts, cursor, ...).
 depends=('xdg-desktop-portal' 'xdg-desktop-portal-gtk')
+# What the relay and the launcher work with, none of it needed to install: the
+# relay forwards to xdph, the launcher hands the choice to the shell and, when
+# the shell cannot take part, runs xdph's own picker.
+optdepends=(
+    'xdg-desktop-portal-hyprland: the screen-sharing portal the relay forwards to'
+    'hyprnux-shell: draws the screen-sharing picker the launcher hands the choice to'
+)
 makedepends=('cargo' 'rust')
 checkdepends=('dbus')
 source=()
@@ -51,10 +58,13 @@ build() {
     CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
 }
 
-# Includes the private-bus integration test (needs dbus-daemon).
+# Includes the private-bus integration tests (need dbus-daemon). A debug build,
+# cargo's default for tests: the relay's control interface and the picker
+# launcher read test hooks that a release build compiles out, and the relay's
+# tests refuse to run without them.
 check() {
     cd "$startdir"
-    CARGO_TARGET_DIR="$srcdir/target" cargo test --release --frozen
+    CARGO_TARGET_DIR="$srcdir/target" cargo test --frozen
 }
 
 package() {
@@ -73,4 +83,32 @@ package() {
         "$pkgdir/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.hyprnux.service"
     install -Dm644 data/xdg-desktop-portal-hyprnux.service \
         "$pkgdir/usr/lib/systemd/user/xdg-desktop-portal-hyprnux.service"
+
+    # The ScreenCast relay, a second daemon, at the path its D-Bus service file
+    # and its unit name. Nothing routes to it: the portal's routing lists it,
+    # not this package.
+    install -Dm755 "$srcdir/target/release/xdg-desktop-portal-hyprnux-screencast" \
+        "$pkgdir/usr/lib/xdg-desktop-portal-hyprnux-screencast"
+    install -Dm644 data/hyprnux-screencast.portal \
+        "$pkgdir/usr/share/xdg-desktop-portal/portals/hyprnux-screencast.portal"
+    install -Dm644 data/org.freedesktop.impl.portal.desktop.hyprnux.ScreenCast.service \
+        "$pkgdir/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.hyprnux.ScreenCast.service"
+    install -Dm644 data/xdg-desktop-portal-hyprnux-screencast.service \
+        "$pkgdir/usr/lib/systemd/user/xdg-desktop-portal-hyprnux-screencast.service"
+
+    # The picker launcher xdph runs in place of its own. The relay serves this
+    # exact path, so it does not move.
+    install -Dm755 "$srcdir/target/release/hyprnux-screencast-picker" \
+        "$pkgdir/usr/lib/hyprnux/hyprnux-screencast-picker"
+    # xdph reads its picker setting only from the user's folder, which a package
+    # does not write, so it finds the launcher through its PATH instead: a
+    # drop-in of its one user service puts this private folder first, and the
+    # folder holds only this link, under the picker's name. The launcher runs
+    # the original by its absolute path, so the link is never found by itself;
+    # without this package xdph runs its own picker again.
+    install -dm755 "$pkgdir/usr/lib/hyprnux/xdph-path"
+    ln -s ../hyprnux-screencast-picker \
+        "$pkgdir/usr/lib/hyprnux/xdph-path/hyprland-share-picker"
+    install -Dm644 data/hyprnux-picker.conf \
+        "$pkgdir/usr/lib/systemd/user/xdg-desktop-portal-hyprland.service.d/hyprnux-picker.conf"
 }
