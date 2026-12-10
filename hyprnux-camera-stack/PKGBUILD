@@ -28,7 +28,7 @@ unset _d
 #   org.hyprnux.camera over ~/.config/hyprnux/camera/config.toml, under
 #   /usr/share/hyprnux/settings.d/hyprnux-camera. Settings opens it only
 #   attested and signed: package() ends with scripts/settings-pages-hook.sh,
-#   and only scripts/build-package.sh --sign-key builds it.
+#   and only a build with a signing key builds it.
 # Both services are systemd USER units (packaging/systemd/): the daemon gives
 # the relay role only to its own uid. The relay starts with the session
 # through links shipped under /usr/lib/systemd/user/ (no command, no preset)
@@ -165,7 +165,7 @@ check() {
     # The Camera page's provider: protocol cases, byte-for-byte saves.
     cargo test --frozen --release -p hyprnux-camera-stack-tool --lib provider
     # The page's preset list and defaultWhen rules equal the shipped presets,
-    # and each control shows only under the treatment where it acts.
+    # and each control shows under every treatment where it acts.
     cargo test --frozen --release -p hyprnux-camera-stack-tool --test page
     # The settings command and --check, on the shipped files.
     cargo test --frozen --release -p hyprnux-camera-stack-tool --test settings
@@ -284,7 +284,7 @@ package() {
     # Last, once the page and its catalogs are in $pkgdir: its attestation,
     # and its signature put back from build/attestations/ when the page
     # digest is signed already. It never asks and never signs; without
-    # scripts/build-package.sh --sign-key it fails the package, since a
+    # a signing key it fails the package, since a
     # version 1 page of org.hyprnux.camera would stay locked.
     _pages_hook "$pkgdir" "$pkgname" \
         "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-camera
