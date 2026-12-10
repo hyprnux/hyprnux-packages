@@ -112,6 +112,9 @@ package_hyprnux-droplet() {
         install -dm755 "$pkgdir/usr/share/hyprnux/droplets/$name"
         install -m644 "$droplet" "$pkgdir/usr/share/hyprnux/droplets/$name/droplet.yaml"
     done
+    # The droplets this package no longer ships, beside them: the engine reads
+    # it there, and without it the machine sees no withdrawal at all
+    install -m644 droplets/withdrawn.yaml "$pkgdir/usr/share/hyprnux/droplets/withdrawn.yaml"
 
     # Install default configuration
     install -Dm644 "config/repos.yaml.example" "$pkgdir/etc/hyprnux/droplets/repos.yaml"
