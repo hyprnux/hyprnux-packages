@@ -122,6 +122,7 @@ _data=(
     sensors/ov2740.yaml
     sensors/hi556.yaml
     sensor-defaults/ov02e10.toml
+    sensor-defaults/unmeasured.toml
     bridges/intel-cvs.yaml
     platforms/ipu6.yaml
     measured-sensors.toml
