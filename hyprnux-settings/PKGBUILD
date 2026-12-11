@@ -1,13 +1,13 @@
 # Maintainer: Hyprnux Team
 # hyprnux-key-ignore: CONTRIBUTING.md README.md -- documentation, never installed
 
-# Built from an export of one commit (scripts/build-package.sh, or
-# hyprnux-repo release), never in a git checkout: its working tree can hold
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
 _d=${startdir:-}
 while [[ -n $_d && $_d != / ]]; do
     if [[ -e $_d/.git ]]; then
-        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
         exit 1
     fi
     _d=${_d%/*}
@@ -19,7 +19,7 @@ unset _d
 # Not the same as the guard above, which only sees a .git: this one also covers
 # a makepkg run by hand in an export, such as a source archive.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
-    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (Hyprnux's packaging tooling does)" >&2
     exit 1
 fi
 
@@ -29,7 +29,7 @@ pkgrel=2
 pkgdesc="Hyprnux Settings, generated from each package's settings manifests"
 arch=('x86_64')
 url="https://hyprnux.org"
-# The app and its root helpers (helpers/, data/helpers), docs/licensing.md.
+# The app and its root helpers (helpers/, data/helpers): GPL-3.0-or-later.
 license=('GPL-3.0-or-later')
 # The window and renderer libraries are dlopen()ed at start, so they never
 # show up as ELF dependencies.
