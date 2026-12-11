@@ -1,0 +1,149 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (Hyprnux's packaging tooling does)" >&2
+    exit 1
+fi
+
+# Voice dictation: the command hyprnux-voice (press, release, toggle, config,
+# providers, secret) and the user service behind it, hyprnux-voice-service,
+# which records the microphone, hands the sound to a transcriber (the local
+# whisper-cli by default; a remote one only when the person turned it on and
+# its key is in the keyring) and types the text where the cursor is. Its files
+# live in the hyprnux-voice folder of the hyprnux-voice repository, a Cargo
+# workspace of three crates (core, service, cli): the folder this recipe is
+# built in holds it. The install contract of that repository
+# (docs/DEVELOPMENT.md there) is the closed list of what package() installs.
+# The speech models (ggml-*.bin) are not in the package: the service looks
+# for them in the person's own folder.
+# Nothing is run when the package installs: no install script. The socket is
+# enabled for every user by its link in sockets.target.wants; the service
+# starts at the first call on the socket, as the user.
+# The package depends on nothing from the shell, the Settings app or the base
+# configuration, and none of them on it: without it the launcher keeps both
+# Super keys.
+pkgname=hyprnux-voice
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Voice dictation for the Hyprnux desktop"
+# x86_64 for the programs; Hyprnux's repositories are x86_64 only.
+arch=('x86_64')
+url="https://hyprnux.org"
+# The crates (Cargo.toml of each) and the data files are GPL-3.0-or-later.
+license=('GPL-3.0-or-later')
+depends=(
+    # What the programs are meant to link: libc and libgcc_s (the Wayland client
+    # is the pure-Rust backend of wayland-client, TLS is rustls, the keyring
+    # client is oo7 with native crypto). To confirm with readelf -d on the
+    # built programs.
+    'glibc'
+    'libgcc'
+    # The local transcriber: whisper-cli, run as a child program. The Arch
+    # package pulls ggml and its CPU backends.
+    'whisper-cpp'
+    # The recorder: pw-record, run as a child program (pipewire-audio owns it).
+    'pipewire-audio'
+    # wl-copy and wl-paste: the clipboard route of the typing, which also saves
+    # and restores the clipboard.
+    'wl-clipboard'
+)
+makedepends=('cargo' 'rust')
+# Nothing the person cannot do without; none of it is linked.
+optdepends=(
+    'ggml-vulkan: GPU acceleration of the local transcriber (the larger model needs it to be quick)'
+    'hyprland: the compositor the dictation types into and its shortcuts are bound on (hyprctl tells a terminal from another window)'
+    'gnome-keyring: a Secret Service for the API key of a remote provider (any Secret Service does; without one only the local transcriber is used)'
+)
+# ring (rustls, through ureq) builds C through the cc crate: makepkg's -flto=auto
+# CFLAGS turn those objects into GCC LTO bytecode that rustc's link does not
+# take. No -debug package.
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+# The committed Cargo.lock's crates, fetched here with the network; build()
+# and check() run offline (`--frozen`) from them.
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+# Out of tree ($srcdir/target), so a developer's own target/ is untouched. The
+# workspace builds its two programs, hyprnux-voice (cli) and
+# hyprnux-voice-service (service), and no feature is asked: the fakes of
+# `test-support` are for the tests only.
+build() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" CARGO_NET_OFFLINE=true cargo build --frozen --release --workspace
+}
+
+# The tests build in a folder of their own: with dev-dependencies on, cargo
+# builds the crates again with the fakes, and the installed programs must stay
+# the ones build() made. Only the unit tests of the libraries and programs run:
+# service/tests/ holds two integration tests that cannot run in this folder.
+# shipped_data.rs reads the install contract in docs/DEVELOPMENT.md at the top
+# of the repository, which this folder does not hold (it fails to compile), and
+# whisper_e2e.rs needs a real whisper-cli, a model and the tools that make a
+# sentence (it skips itself without them). Both are the repository's own gate.
+check() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target-check" CARGO_NET_OFFLINE=true \
+        cargo test --frozen --release --workspace --all-features --lib --bins
+}
+
+package() {
+    cd "$startdir"
+    local bin="$srcdir/target/release"
+
+    # The command, where the shell's Settings line looks for it: that line shows
+    # only when hyprnux-voice is on PATH, so it must be this exact name.
+    # Never setuid, no capability.
+    install -Dm755 "$bin/hyprnux-voice" "$pkgdir/usr/bin/hyprnux-voice"
+    # The service the two units below start, as the user.
+    install -Dm755 "$bin/hyprnux-voice-service" "$pkgdir/usr/bin/hyprnux-voice-service"
+
+    # The user socket and the service it starts. The socket is enabled for every
+    # user by a link in sockets.target.wants (pacman applies no preset): the
+    # first call on $XDG_RUNTIME_DIR/hyprnux-voice.sock starts the service,
+    # and `systemctl --user mask` turns it off.
+    install -Dm644 data/systemd/user/hyprnux-voice.service "$pkgdir/usr/lib/systemd/user/hyprnux-voice.service"
+    install -Dm644 data/systemd/user/hyprnux-voice.socket "$pkgdir/usr/lib/systemd/user/hyprnux-voice.socket"
+    install -dm755 "$pkgdir/usr/lib/systemd/user/sockets.target.wants"
+    ln -s ../hyprnux-voice.socket "$pkgdir/usr/lib/systemd/user/sockets.target.wants/hyprnux-voice.socket"
+
+    # The dictation keys, for the Lua configuration of the Hyprnux base. It
+    # must be read AFTER 50-hyprnux-shell.lua (the base loads hyprland.d in
+    # sorted order, hence the number 60): it takes the right Super key from the
+    # launcher, which that file binds, and an unbind only reaches binds that
+    # already exist. Without this package the launcher keeps both Super keys.
+    install -Dm644 data/hyprland/hyprnux-voice.lua "$pkgdir/usr/share/hyprnux/hyprland.d/60-hyprnux-voice.lua"
+    # The same keys for a hyprlang configuration: an example to copy, never loaded.
+    install -Dm644 data/hyprland/hyprnux-voice.conf "$pkgdir/usr/share/doc/$pkgname/examples/hyprnux-voice.conf"
+
+    # The shortcuts catalog the shortcuts panel reads.
+    install -Dm644 data/shortcuts.d/hyprnux-voice.json "$pkgdir/usr/share/hyprnux/shortcuts.d/hyprnux-voice.json"
+
+    # The labels of that catalog (en, fr), where Settings looks for a package's
+    # translations. No Settings page here: the package ships only these.
+    install -Dm644 data/settings.d/locales/en.json "$pkgdir/usr/share/hyprnux/settings.d/$pkgname/locales/en.json"
+    install -Dm644 data/settings.d/locales/fr.json "$pkgdir/usr/share/hyprnux/settings.d/$pkgname/locales/fr.json"
+
+    # The licence, at the top of the tree this folder is built in (its code's
+    # repository holds it).
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-GPL-3.0"
+}
