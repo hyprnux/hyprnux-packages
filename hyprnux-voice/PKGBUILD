@@ -94,16 +94,13 @@ build() {
 
 # The tests build in a folder of their own: with dev-dependencies on, cargo
 # builds the crates again with the fakes, and the installed programs must stay
-# the ones build() made. Only the unit tests of the libraries and programs run:
-# service/tests/ holds two integration tests that cannot run in this folder.
-# shipped_data.rs reads the install contract in docs/DEVELOPMENT.md at the top
-# of the repository, which this folder does not hold (it fails to compile), and
-# whisper_e2e.rs needs a real whisper-cli, a model and the tools that make a
-# sentence (it skips itself without them). Both are the repository's own gate.
+# the ones build() made. The whole suite runs. The end-to-end whisper test
+# (service/tests/whisper_e2e.rs) needs a real whisper-cli and a model: without
+# them it says SKIPPED and passes.
 check() {
     cd "$startdir"
     CARGO_TARGET_DIR="$srcdir/target-check" CARGO_NET_OFFLINE=true \
-        cargo test --frozen --release --workspace --all-features --lib --bins
+        cargo test --frozen --release --workspace --all-features
 }
 
 package() {
