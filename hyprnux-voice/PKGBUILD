@@ -59,8 +59,9 @@ depends=(
     # The recorder: pw-record, run as a child program (pipewire-audio owns it).
     'pipewire-audio'
     # wl-copy and wl-paste: the clipboard route of the typing, which also saves
-    # and restores the clipboard.
-    'wl-clipboard'
+    # and restores the clipboard. The copy always passes the sensitive hint of
+    # wl-copy, which versions before 2.3 refuse.
+    'wl-clipboard>=1:2.3.0'
 )
 makedepends=('cargo' 'rust')
 # Nothing the person cannot do without; none of it is linked.
