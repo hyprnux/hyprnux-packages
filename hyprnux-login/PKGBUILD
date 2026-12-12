@@ -1,12 +1,12 @@
 # Maintainer: Hyprnux Team
 
-# Built from an export of one commit (scripts/build-package.sh, or
-# hyprnux-repo release), never in a git checkout: its working tree can hold
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
 _d=${startdir:-}
 while [[ -n $_d && $_d != / ]]; do
     if [[ -e $_d/.git ]]; then
-        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
         exit 1
     fi
     _d=${_d%/*}
@@ -76,7 +76,7 @@ build() {
 }
 
 package() {
-    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 "$startdir/LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     cd "$startdir"
 
     # render-config, the launcher, greeter-ui, the reaper and keyring-at-login
@@ -174,9 +174,8 @@ package() {
 
     # The Login page in Settings, and keyring.json, an extension that adds the
     # keyring switch to the shell's Security page. Discovered
-    # the same way as any other package's settings.d (packages/hyprnux-settings/docs/packaging.md).
-    # No link may ship with it.
-    "$startdir/../../scripts/check-settings-links.sh" settings.d
+    # the same way as any other package's settings.d (the packaging page of the Settings docs).
+    # No link may ship with it: the packaging tooling checks that before anything builds.
     local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-login"
     install -Dm644 settings.d/page.json "$pages/page.json"
     install -Dm644 settings.d/keyring.json "$pages/keyring.json"
@@ -195,7 +194,7 @@ package() {
     # The only folders the Login page copies pictures into, with its own
     # elevated save: "Same as my wallpaper" (render-config accepts anything
     # under /usr/share/backgrounds) and a logo (only this folder, see
-    # packages/hyprnux-login/docs/3-configuration.md, "Keys").
+    # docs/3-configuration.md of this folder, "Keys").
     install -dm755 "$pkgdir/usr/share/backgrounds/hyprnux-login"
     install -dm755 "$pkgdir/usr/share/hyprnux/logos"
 }

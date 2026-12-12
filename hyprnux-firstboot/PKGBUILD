@@ -1,12 +1,12 @@
 # Maintainer: Hyprnux Team
 
-# Built from an export of one commit (scripts/build-package.sh, or
-# hyprnux-repo release), never in a git checkout: its working tree can hold
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
 _d=${startdir:-}
 while [[ -n $_d && $_d != / ]]; do
     if [[ -e $_d/.git ]]; then
-        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
         exit 1
     fi
     _d=${_d%/*}
@@ -16,7 +16,7 @@ unset _d
 # This folder's src/ holds the sources, and makepkg run here with the default
 # BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
 if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
-    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (Hyprnux's packaging tooling does)" >&2
     exit 1
 fi
 
@@ -87,7 +87,7 @@ build() {
 }
 
 package() {
-    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 "$startdir/LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     cd "$startdir"
 
     # The engine's binary, in the package's own folder and not in /usr/bin:
