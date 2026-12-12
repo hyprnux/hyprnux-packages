@@ -161,6 +161,11 @@ build() {
     # crate, taken by git at the tag of helpers/run-action/Cargo.toml).
     CARGO_TARGET_DIR="$srcdir/target-run-action" cargo build --release --frozen \
         --manifest-path helpers/run-action/Cargo.toml
+    # Never with a test seam, and built from the same tree as the app (same
+    # built-in table). Here and not in package(): this check runs cargo tree,
+    # package() never runs cargo, and it is run again to repack the package.
+    helpers/run-action/check-release.sh "$srcdir/target-run-action/release/run-action" \
+        "$srcdir/target/release/hyprnux-settings"
 }
 
 # The tests build in a folder of their own: with dev-dependencies on, cargo
@@ -239,9 +244,8 @@ package_hyprnux-settings() {
     # Every root action of a settings page, and « Accepter pour
     # cet ordinateur », runs through run-action (polkit run-verified,
     # run-unverified, accept-page, pin-page, forget-page). Never with a test
-    # seam, and built from the same tree as the app (same built-in table).
-    helpers/run-action/check-release.sh "$srcdir/target-run-action/release/run-action" \
-        "$srcdir/target/release/hyprnux-settings"
+    # seam, and built from the same tree as the app (same built-in table);
+    # build() checked that on the very binaries installed here.
     install -Dm755 "$srcdir/target-run-action/release/run-action" "$pkgdir/usr/lib/hyprnux-settings/run-action"
     install -Dm644 data/polkit/org.hyprnux.settings.policy "$pkgdir/usr/share/polkit-1/actions/org.hyprnux.settings.policy"
     # The polkit rule answers no to any pkexec of run-action that none of
