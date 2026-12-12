@@ -1,0 +1,148 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+pkgname=hyprnux-firstboot
+pkgver=1.0.1
+pkgrel=1
+pkgdesc="Hyprnux first-boot engine: the root service behind the setup wizard"
+arch=('x86_64')
+url="https://hyprnux.org"
+license=('GPL-3.0-or-later')
+# What the engine links (libpam) and runs by absolute path (src/process.rs):
+# getent and locale-gen (glibc), userdbctl, localectl, timedatectl,
+# hostnamectl and systemctl (systemd), cryptsetup, useradd and userdel
+# (shadow), faillock (pam), and btrfs (btrfs-progs), which says where the
+# hibernation file lies on the disk.
+#
+# dracut (dracut and lsinitrd) is an optional dependency: the disk passphrase
+# step and `sync-initramfs` rebuild the boot images with it, and every system
+# the ISO installs has it (the installer puts it in place of mkinitcpio). As a
+# hard dependency it would come beside mkinitcpio on an Arch system that only
+# installs this package, and each kernel update would build the images twice.
+# Without it the engine refuses those two steps before it changes anything
+# (the fault `no-dracut`).
+#
+# Two more come from other packages, used when the engine runs: hyprnux-login
+# (the `hyprnux-login` PAM service the new password is checked against, the
+# `hyprnux-login-render.service` unit it starts, and the `hyprnux-greeter`
+# account whose uid it serves) and xkeyboard-config (the `base.lst` list of
+# keyboard layouts it reads). Neither has a version constraint: the stub that
+# stands in for hyprnux-login (hyprnux-desktop-no-login) provides it unversioned.
+#
+# libpwquality is a hard dependency, not an optional one: the engine's
+# password stack (pam.d/hyprnux-firstboot-passwd) names pam_pwquality.so with
+# no leading dash, so a machine without it can never set a password. The
+# engine refuses to set one unchecked, and the first boot could not finish.
+depends=(
+    'pam'
+    'libpwquality'
+    'hyprnux-login'
+    'xkeyboard-config'
+    'cryptsetup'
+    'btrfs-progs'
+    'shadow'
+    'systemd'
+    'util-linux'
+    'glibc'
+    'gcc-libs'
+)
+optdepends=('dracut: the disk passphrase step and the initramfs sync (every system the ISO installs has it)')
+makedepends=('cargo' 'rust')
+source=()
+sha256sums=()
+
+# Crates fetched once, against the committed Cargo.lock; every later cargo
+# run is offline.
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+# Out of tree ($srcdir/target), so a developer's own target/ is untouched.
+# --frozen is --locked and --offline: the build uses exactly the Cargo.lock
+# that prepare() fetched.
+build() {
+    cd "$startdir"
+    export CARGO_TARGET_DIR="$srcdir/target" CARGO_NET_OFFLINE=true
+    cargo build --release --locked --frozen --bin hyprnux-firstboot
+}
+
+package() {
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    cd "$startdir"
+
+    # The engine's binary, in the package's own folder and not in /usr/bin:
+    # it is what the units run, never a command of the user's. The units
+    # name this path.
+    install -Dm755 "$srcdir/target/release/hyprnux-firstboot" \
+        "$pkgdir/usr/lib/hyprnux-firstboot/hyprnux-firstboot"
+
+    # The units: the arming step, the socket and the engine's service, and
+    # the console assistant with the unit that hands the screen back to the
+    # login screen once it ends.
+    install -Dm644 systemd/hyprnux-firstboot-arm.service "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot-arm.service"
+    install -Dm644 systemd/hyprnux-firstboot.socket "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot.socket"
+    install -Dm644 systemd/hyprnux-firstboot.service "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot.service"
+    install -Dm644 systemd/hyprnux-firstboot-console.service "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot-console.service"
+    install -Dm644 systemd/hyprnux-firstboot-handover.service "$pkgdir/usr/lib/systemd/system/hyprnux-firstboot-handover.service"
+
+    # The initramfs after the first boot: the path unit that watches the console
+    # file, the service it starts, the unit that takes an unfinished update up
+    # again at boot, and the pacman hook that runs the same command after Arch's
+    # own (which stays untouched: this hook is named 91, so it runs after it).
+    install -Dm644 systemd/hyprnux-initramfs.path "$pkgdir/usr/lib/systemd/system/hyprnux-initramfs.path"
+    install -Dm644 systemd/hyprnux-initramfs.service "$pkgdir/usr/lib/systemd/system/hyprnux-initramfs.service"
+    install -Dm644 systemd/hyprnux-initramfs-resume.service "$pkgdir/usr/lib/systemd/system/hyprnux-initramfs-resume.service"
+    install -Dm644 libalpm/91-hyprnux-initramfs.hook "$pkgdir/usr/share/libalpm/hooks/91-hyprnux-initramfs.hook"
+
+    # The resume offset of the hibernation file: the unit that brings the boot
+    # entries and the kernel in step with the file at every boot. It is part of
+    # this package and the installer enables it by the preset, so the two must
+    # ship together.
+    install -Dm644 systemd/hyprnux-resume-offset.service "$pkgdir/usr/lib/systemd/system/hyprnux-resume-offset.service"
+
+    # greetd.service drop-in: the failure path that starts the console
+    # assistant. The login package has a drop-in of its own (hyprnux-login.conf);
+    # OnFailure= is a list, so both apply.
+    install -Dm644 systemd/greetd-firstboot.conf "$pkgdir/usr/lib/systemd/system/greetd.service.d/20-hyprnux-firstboot.conf"
+
+    # getty@tty1.service drop-in: no text login on tty1 while the machine is
+    # armed, so the login package's OnFailure=getty@tty1.service and the
+    # console assistant never compete for the screen.
+    install -Dm644 systemd/getty-tty1-firstboot.conf "$pkgdir/usr/lib/systemd/system/getty@tty1.service.d/20-hyprnux-firstboot.conf"
+
+    # The PAM service the engine sets the first password through, in
+    # /usr/lib/pam.d like the login package's stacks.
+    install -Dm644 pam.d/hyprnux-firstboot-passwd "$pkgdir/usr/lib/pam.d/hyprnux-firstboot-passwd"
+
+    # The console keymap of each X keyboard: the engine compiles this file in
+    # (src/console_keymap.rs) and the installer reads it from here, so the two
+    # give a keyboard the same keymap.
+    install -Dm644 data/console-keymaps "$pkgdir/usr/share/hyprnux-firstboot/console-keymaps"
+
+    # The socket's group, so it exists even before the login package's user.
+    install -Dm644 sysusers.d/hyprnux-firstboot.conf "$pkgdir/usr/lib/sysusers.d/hyprnux-firstboot.conf"
+
+    # Only the installer applies presets; pacman never does (the same rule as
+    # hyprnux-login, docs/hyprnux-login.md §4).
+    install -Dm644 preset/80-hyprnux-firstboot.preset "$pkgdir/usr/lib/systemd/system-preset/80-hyprnux-firstboot.preset"
+}

@@ -1,0 +1,201 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# The login screen takes the files it borrows from the shell package installed on the build
+# machine (makedepends): a new shell gives this package a new build (the line below).
+# hyprnux-rebuild-with: hyprnux-shell
+pkgname=hyprnux-login
+pkgver=1.0.1
+pkgrel=1
+pkgdesc="Hyprnux login screen: Quickshell on greetd"
+arch=('x86_64')
+url="https://hyprnux.org"
+license=('GPL-3.0-or-later')
+# The login screen is greeter.qml and modules/greeter of this folder, with the files of
+# the shell that greeter.files lists, copied into this package at build time: it needs
+# Quickshell and these Qt modules, not the shell.
+depends=(
+    'greetd'
+    'greetd-agreety'
+    'hyprland>=0.56'
+    'quickshell>=0.3'
+    'qt6-declarative'
+    'qt6-5compat'
+    'qt6-svg'
+    'qt6-wayland'
+    'qt6-imageformats'
+    'tzdata'
+    'inotify-tools'
+    'jq'
+    'cryptsetup'
+    'util-linux'
+    'procps-ng'
+    'xkeyboard-config'
+    'polkit'
+    # The security key's PAM module (hyprnux-lock-key, the login): not in
+    # Community's package list otherwise.
+    'pam-u2f'
+)
+optdepends=(
+    'hyprglass: real glass blur on the login screen'
+    'hyprnux-glass: the glass rules of the login card'
+    'tpm2-tools: reading a TPM2 LUKS token for the auto-login gate'
+)
+provides=('greetd-greeter')
+# The shell's files it borrows (greeter.files, in package()): the shell package installs them, with
+# the list it guarantees (greeter-export.files), under /usr/share/hyprnux/shell.
+makedepends=('hyprnux-shell>=1.0.0')
+# No -debug package and no build path in the binary.
+options=('!debug' '!lto')
+# Renders the login screen's config again after an install or an update.
+install=hyprnux-login.install
+source=()
+sha256sums=()
+
+build() {
+    # clean-exec (clean-exec.c): static, no libc, no debug info, stripped.
+    # Fixed flags on purpose: makepkg's CFLAGS/LDFLAGS (PIE, stack protector,
+    # LTO, debug paths) do not fit a program without libc.
+    cd "$startdir"
+    gcc -Os -g0 -s -static -nostdlib -ffreestanding -fno-builtin \
+        -fno-stack-protector -fno-pie -no-pie -fno-asynchronous-unwind-tables \
+        -Wl,-z,noexecstack -Wl,--build-id=none \
+        -o "$srcdir/clean-exec" clean-exec.c
+}
+
+package() {
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    cd "$startdir"
+
+    # render-config, the launcher, greeter-ui, the reaper and keyring-at-login
+    # (the script pam_exec runs in the auth stack; root-owned, mode 755).
+    for f in bin/*; do
+        install -Dm755 "$f" "$pkgdir/usr/lib/hyprnux-login/$(basename "$f")"
+    done
+    install -Dm755 "$srcdir/clean-exec" "$pkgdir/usr/lib/hyprnux-login/clean-exec"
+
+    # The login screen: greeter.qml and only the files it needs, listed in greeter.files.
+    # greeter.qml and modules/greeter are this folder's; every other line is a file of the
+    # installed shell package (the root can be set, with _greeter_shell_root, by
+    # tests/check-greeter-files.sh alone: release builds never set it), and must be one that
+    # package guarantees in greeter-export.files. A line that is neither is refused.
+    local shell_src ui="$pkgdir/usr/share/hyprnux-login/shell" own p root guaranteed g found
+    own=$(realpath -e -- "$startdir")
+    shell_src=$(realpath -e -- "${_greeter_shell_root:-/usr/share/hyprnux/shell}") || {
+        echo '==> ERROR: greeter.files: the shell package is not installed (makedepends)' >&2
+        return 1
+    }
+    [[ -f $shell_src/greeter-export.files && ! -L $shell_src/greeter-export.files ]] || {
+        printf '==> ERROR: %s\n' "greeter.files: $shell_src/greeter-export.files is missing: this shell does not guarantee files to the login screen" >&2
+        return 1
+    }
+    mapfile -t guaranteed < "$shell_src/greeter-export.files"
+    while IFS= read -r p; do
+        if [[ -z $p || $p == /* || $p == *..* ]]; then
+            printf '==> ERROR: %s\n' "greeter.files: not a relative path of the login screen: '$p'" >&2
+            return 1
+        fi
+        if [[ $p == greeter.qml || $p == modules/greeter/* ]]; then
+            root=$own
+        else
+            found=0
+            for g in "${guaranteed[@]}"; do
+                [[ $g == "$p" ]] && { found=1; break; }
+            done
+            if (( ! found )); then
+                printf '==> ERROR: %s\n' "greeter.files: not guaranteed by the shell (greeter-export.files): '$p'" >&2
+                return 1
+            fi
+            root=$shell_src
+        fi
+        if [[ -L $root/$p || ! -f $root/$p || $(realpath -e -- "$root/$p") != "$root"/* ]]; then
+            printf '==> ERROR: %s\n' "greeter.files: not a file of ${root##*/}: '$p'" >&2
+            return 1
+        fi
+        install -Dm644 "$root/$p" "$ui/$p"
+    done < "$startdir/greeter.files"
+    [[ -f $ui/greeter.qml ]] || { echo '==> ERROR: greeter.files: no greeter.qml' >&2; return 1; }
+
+    # Base login Hyprland config and the account's session-env defaults.
+    install -Dm644 hyprland/hyprland.lua "$pkgdir/usr/share/hyprnux-login/hyprland.lua"
+    install -Dm644 session-env.conf "$pkgdir/usr/share/hyprnux-login/session-env.conf"
+    # pam_u2f's config for our stacks (conf=), empty on purpose: it replaces
+    # /etc/security/pam_u2f.conf, which would apply to every pam_u2f.
+    install -Dm644 pam_u2f.conf "$pkgdir/usr/share/hyprnux-login/pam_u2f.conf"
+
+    # PAM stacks, in /usr/lib/pam.d where greetd also looks (not
+    # /etc/pam.d/greetd, which stays Arch's own file untouched).
+    install -Dm644 pam.d/hyprnux-login "$pkgdir/usr/lib/pam.d/hyprnux-login"
+    install -Dm644 pam.d/hyprnux-login-greeter "$pkgdir/usr/lib/pam.d/hyprnux-login-greeter"
+    # The lock screen's own four, password, finger, face and security key
+    # (read from /usr/lib/pam.d when /etc/pam.d has no file of that name).
+    local lock
+    for lock in hyprnux-lock hyprnux-lock-fingerprint hyprnux-lock-face hyprnux-lock-key; do
+        install -Dm644 "pam.d/$lock" "$pkgdir/usr/lib/pam.d/$lock"
+    done
+    # The vendor `other` (refuse and log): a program whose only config
+    # directory is /usr/lib/pam.d (the lock) finds it there. Arch's
+    # /etc/pam.d/other (pambase) still comes first and stays untouched.
+    install -Dm644 pam.d/other "$pkgdir/usr/lib/pam.d/other"
+
+    # greetd.service drop-in, the login.json watcher, and the user bus
+    # condition that keeps the greeter account without a session bus.
+    install -Dm644 systemd/greetd.conf "$pkgdir/usr/lib/systemd/system/greetd.service.d/hyprnux-login.conf"
+    # plymouth-quit.service drop-in: the splash stays on screen until Hyprland takes over.
+    install -Dm644 systemd/plymouth-quit.conf "$pkgdir/usr/lib/systemd/system/plymouth-quit.service.d/hyprnux-login.conf"
+    install -Dm644 systemd/hyprnux-login-render.path "$pkgdir/usr/lib/systemd/system/hyprnux-login-render.path"
+    install -Dm644 systemd/hyprnux-login-render.service "$pkgdir/usr/lib/systemd/system/hyprnux-login-render.service"
+    install -Dm644 systemd/dbus-user.conf "$pkgdir/usr/lib/systemd/user/dbus.socket.d/10-hyprnux-login.conf"
+    # pacman's PostTransaction hook that renders the login screen's config again
+    # once the glass plugin's stack file or Hyprland's header is in place; its
+    # command, bin/render-hook, is installed with the others above.
+    install -Dm644 pacman/hyprnux-login-render.hook "$pkgdir/usr/share/libalpm/hooks/hyprnux-login-render.hook"
+
+    install -Dm644 polkit/10-hyprnux-login.rules "$pkgdir/usr/share/polkit-1/rules.d/10-hyprnux-login.rules"
+    # u2f-keys' action: the caller's own keys, their own password every time.
+    install -Dm644 polkit/org.hyprnux.login.u2f-keys.policy "$pkgdir/usr/share/polkit-1/actions/org.hyprnux.login.u2f-keys.policy"
+    install -Dm644 sysusers.d/hyprnux-login.conf "$pkgdir/usr/lib/sysusers.d/hyprnux-login.conf"
+    install -Dm644 tmpfiles.d/hyprnux-login.conf "$pkgdir/usr/lib/tmpfiles.d/hyprnux-login.conf"
+
+    # Only the installer applies presets; pacman never does ("Turning it on" in docs/hyprnux-login.md).
+    install -Dm644 preset/80-hyprnux-login.preset "$pkgdir/usr/lib/systemd/system-preset/80-hyprnux-login.preset"
+
+    # The Login page in Settings, and keyring.json, an extension that adds the
+    # keyring switch to the shell's Security page. Discovered
+    # the same way as any other package's settings.d (packages/hyprnux-settings/docs/packaging.md).
+    # No link may ship with it.
+    "$startdir/../../scripts/check-settings-links.sh" settings.d
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-login"
+    install -Dm644 settings.d/page.json "$pages/page.json"
+    install -Dm644 settings.d/keyring.json "$pages/keyring.json"
+    install -Dm644 -t "$pages/locales" settings.d/locales/*.json
+
+    # /etc/hyprnux-login/login.json is created later, by the Settings page's
+    # elevated save; the directory just needs to exist for that to work.
+    install -dm755 "$pkgdir/etc/hyprnux-login"
+
+    # One file per account with its security keys, read by pam_u2f
+    # (authfile=/etc/hyprnux/u2f/%u). Only root writes here: a key file the
+    # account could write would let any program of the session add its own key.
+    # Public data (key handles, public keys): the lock reads it as the account.
+    install -dm755 "$pkgdir/etc/hyprnux/u2f"
+
+    # The only folders the Login page copies pictures into, with its own
+    # elevated save: "Same as my wallpaper" (render-config accepts anything
+    # under /usr/share/backgrounds) and a logo (only this folder, see
+    # packages/hyprnux-login/docs/3-configuration.md, "Keys").
+    install -dm755 "$pkgdir/usr/share/backgrounds/hyprnux-login"
+    install -dm755 "$pkgdir/usr/share/hyprnux/logos"
+}
