@@ -23,7 +23,13 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
     exit 1
 fi
 
-pkgname=hyprnux-settings
+# One build, two packages: the app and the common pages (pages/), the Settings
+# pages of applications that ship none of their own (avahi today). The app
+# depends on the pages at its own version, so an upgrade keeps every page; the
+# pages depend on nothing (no cycle). Their labels are still Settings' own
+# catalogs ($settings.*), so they are of no use without the app.
+pkgbase=hyprnux-settings
+pkgname=(hyprnux-settings hyprnux-settings-pages)
 pkgver=1.0.1
 pkgrel=2
 pkgdesc="Hyprnux Settings, generated from each package's settings manifests"
@@ -74,6 +80,9 @@ depends=(
     # ships those pages. Light (glibc and gcc-libs): it does not pull
     # Hyprland, and does nothing without a session.
     'hyprnux-hyprland-settings'
+    # The common pages (pages/), at this exact version: the Discovery page
+    # (avahi) comes from them. They do not depend back on the app.
+    "hyprnux-settings-pages=$pkgver-$pkgrel"
 )
 # Hyprland: an optdepends. Settings asks its control socket, not
 # the package: without a Hyprland session the pages that need it hide, the
@@ -203,7 +212,7 @@ _pages_hook() {
     fi
 }
 
-package() {
+package_hyprnux-settings() {
     cd "$startdir"
 
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
@@ -260,4 +269,37 @@ package() {
     # alone, without that tooling, _pages_hook says it skips the hook.
     _pages_hook "$pkgdir" "$pkgname" \
         "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-settings
+}
+
+# The common pages (pages/, its README.md): the Settings pages of applications
+# that ship none of their own. Settings reads them like any package's, from
+# /usr/share/hyprnux/settings.d/hyprnux-settings-pages, and gives way to any
+# other page of the same id. Nothing to build; the labels are in the catalogs
+# of hyprnux-settings, so there is no locales/ here.
+package_hyprnux-settings-pages() {
+    pkgdesc="Hyprnux Settings, the pages of applications that ship none of their own"
+    # Nothing from the app's lists applies to it.
+    depends=()
+    optdepends=()
+    conflicts=()
+
+    cd "$startdir"
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    # A link would be installed as the file it points to, or not at all.
+    if [[ -n $(find pages -type l -print -quit) ]]; then
+        printf '==> ERROR: %s\n' "pages/ holds a link: no link ships with a page" >&2
+        return 1
+    fi
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-settings-pages"
+    install -dm755 "$pages"
+    local page
+    while IFS= read -r -d '' page; do
+        install -Dm644 "$page" "$pages/${page#pages/}"
+    done < <(find pages -type f -name '*.json' -print0)
+
+    # Last, as for the app's pages: attestation and signature.
+    _pages_hook "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-settings-pages
 }
