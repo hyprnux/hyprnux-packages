@@ -254,8 +254,8 @@ package() {
     # Last, once the pages and their catalogs are in $pkgdir: their attestation,
     # written by the Settings of the same commit, and its signature
     # put back from build/attestations/ when the page digest is signed already.
-    # It never asks and never signs; built without scripts/build-package.sh
-    # --sign-key it says why and attests nothing (the pages ship unverified),
+    # It never asks and never signs; built without a signing key
+    # given to the build it says why and attests nothing (the pages ship unverified),
     # and fails on a version 1 page of an app reserved for Hyprnux. Built
     # alone, without that tooling, _pages_hook says it skips the hook.
     _pages_hook "$pkgdir" "$pkgname" \
