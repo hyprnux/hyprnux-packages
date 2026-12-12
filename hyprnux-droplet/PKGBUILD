@@ -92,6 +92,12 @@ package_hyprnux-droplet() {
         "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-resume.service"
     ln -s ../hyprnux-droplet-resume.service \
         "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/hyprnux-droplet-resume.service"
+    # The upgrade unit: at every boot after the first, moves the droplets the
+    # machine applied to their newer shipped version, and nothing else
+    install -Dm644 systemd/hyprnux-droplet-upgrade.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-upgrade.service"
+    ln -s ../hyprnux-droplet-upgrade.service \
+        "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/hyprnux-droplet-upgrade.service"
     # The folder of the operation file that Settings reads, made at every
     # boot since /run is empty.
     install -Dm644 tmpfiles.d/hyprnux-droplet.conf "$pkgdir/usr/lib/tmpfiles.d/hyprnux-droplet.conf"
