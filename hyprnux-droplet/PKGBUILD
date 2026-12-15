@@ -51,8 +51,9 @@ check() {
 
 package_hyprnux-droplet() {
     pkgdesc="CLI for Hyprnux hardware optimization droplets"
-    # jq and systemd: the first-boot unit and its script.
-    depends=('git' 'pacman' 'jq' 'systemd' 'procps-ng')
+    # jq and systemd: the first-boot unit and its script. curl: the
+    # catalogue fetch (/usr/bin/curl).
+    depends=('pacman' 'jq' 'systemd' 'procps-ng' 'curl')
     # Set by `repo local add` (local_dirs, local_apply): kept on upgrade.
     backup=('etc/hyprnux/droplets/repos.yaml')
     
@@ -101,6 +102,19 @@ package_hyprnux-droplet() {
     # The folder of the operation file that Settings reads, made at every
     # boot since /run is empty.
     install -Dm644 tmpfiles.d/hyprnux-droplet.conf "$pkgdir/usr/lib/tmpfiles.d/hyprnux-droplet.conf"
+
+    # The signed catalogue: the fetch unit (no privilege, its own user made by
+    # sysusers.d) and the admission unit (root, no network). Both are started
+    # on demand, by the hook below, the first-boot script and the engine's
+    # commands: no [Install], no link in a wants folder, no timer.
+    install -Dm644 systemd/hyprnux-droplet-catalog-fetch.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-catalog-fetch.service"
+    install -Dm644 systemd/hyprnux-droplet-catalog-admit.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-catalog-admit.service"
+    install -Dm644 sysusers.d/hyprnux-droplet.conf \
+        "$pkgdir/usr/lib/sysusers.d/hyprnux-droplet.conf"
+    install -Dm644 hooks/hyprnux-droplet-catalog.hook \
+        "$pkgdir/usr/share/libalpm/hooks/hyprnux-droplet-catalog.hook"
 
     # Create required directories
     install -dm755 "$pkgdir/etc/hyprnux/droplets"
