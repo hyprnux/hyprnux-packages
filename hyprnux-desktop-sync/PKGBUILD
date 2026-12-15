@@ -22,10 +22,17 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
     exit 1
 fi
 
+# One build, one package, two crates of hyprnux-toolkit: the sync generator
+# (this folder's code) and the desktop theme tool (../hyprnux-desktop-theme,
+# a crate no package ships alone), whose programs hyprnux-theme and
+# hyprnux-theme-provider this package installs with the Settings page that
+# names the provider (docs/packaging.md of that crate). The page is a version
+# 1 page of an app reserved for Hyprnux: Settings opens it only attested and
+# signed, so package() ends with Hyprnux's Settings pages hook.
 pkgname=hyprnux-desktop-sync
 pkgver=1.0.1
 pkgrel=1
-pkgdesc="Pure generator for Hyprnux's desktop-wide font + dark/light sync (GTK/Qt/Hyprland/X11)"
+pkgdesc="Hyprnux's desktop-wide font + dark/light sync generator (GTK/Qt/Hyprland/X11) and the desktop theme tool"
 arch=('x86_64')
 url="https://hyprnux.org"
 # A library other programs build on: MIT or Apache-2.0, as you choose.
@@ -47,33 +54,108 @@ optdepends=(
     'hyprnux-cursors: the default cursor it sets'
     'dconf: GTK settings for GNOME apps'
     'papirus-icon-theme: Papirus icons, Papirus-Dark in dark mode (desktop.rs)'
+    'hyprnux-hyprland-settings: the window modes a desktop theme sets (hyprnux-theme uses it when it is installed)'
+    'hyprnux-settings: the Settings page that lists the desktop themes'
 )
-makedepends=('cargo' 'rust')
+# gnupg (gpgv) and jq: package() writes the theme provider's hash into the
+# Settings page with jq, and scripts/settings-pages-hook.sh, the last command
+# of package(), checks the cached signature of that page against its anchor.
+makedepends=('cargo' 'rust' 'gnupg' 'jq')
+# !strip: the Settings page names the theme provider by the SHA-256 of the
+# program package() installs, and makepkg must not change that binary
+# afterwards (it strips after package()). The two builds below strip in cargo
+# instead (CARGO_PROFILE_RELEASE_STRIP), so the programs stay stripped.
+options=('!strip')
 source=()
 sha256sums=()
 
-# Built out of tree (`$srcdir/target`) against the committed Cargo.lock, so
-# makepkg neither rewrites the lockfile nor clobbers a developer's own
-# `target/` in the checkout. prepare() fetches the crates it names, with the
-# network; build() and check() run offline from them (`--frozen`).
+# Built out of tree (`$srcdir/target` for the sync generator,
+# `$srcdir/target-theme` for the theme tool: two crates, two Cargo.locks)
+# against the committed Cargo.lock of each, so makepkg neither rewrites a
+# lockfile nor clobbers a developer's own `target/` in the checkout.
+# prepare() fetches the crates they name, with the network; build() and
+# check() run offline from them (`--frozen`).
 prepare() {
+    local host
+    host=$(rustc --print host-tuple)
     cd "$startdir"
-    cargo fetch --locked --target "$(rustc --print host-tuple)"
+    cargo fetch --locked --target "$host"
+    cargo fetch --locked --manifest-path "$startdir/../hyprnux-desktop-theme/Cargo.toml" --target "$host"
 }
 
 build() {
+    export CARGO_PROFILE_RELEASE_STRIP=symbols
     cd "$startdir"
     CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
+    CARGO_TARGET_DIR="$srcdir/target-theme" cargo build --release --frozen \
+        --manifest-path "$startdir/../hyprnux-desktop-theme/Cargo.toml"
 }
 
+# The theme tool's tests build in a folder of their own: the installed
+# programs, whose hash the Settings page holds, stay the ones build() made.
 check() {
+    export CARGO_PROFILE_RELEASE_STRIP=symbols
     cd "$startdir"
     CARGO_TARGET_DIR="$srcdir/target" cargo test --release --frozen
+    CARGO_TARGET_DIR="$srcdir/target-theme-check" cargo test --release --frozen \
+        --manifest-path "$startdir/../hyprnux-desktop-theme/Cargo.toml"
+}
+
+# _pages_hook ARGUMENT...: runs Hyprnux's Settings pages hook, the last
+# command of package(). The hook belongs to Hyprnux's packaging tooling, in
+# scripts/ at the top of the tree this folder is built in. Built by that
+# tooling the hook is there and its failure fails the build. Built alone from
+# an export of this recipes folder (README) there is no such tree: the hook is
+# skipped, said so, and the build goes on; the page then ships without its
+# attestation and Settings keeps it locked. Inside a folder named packages/
+# (every tree the tooling builds from) a hook that is missing or not
+# executable is a broken tree: it fails, it is never a skip.
+_pages_hook() {
+    local hook="$startdir/../../scripts/settings-pages-hook.sh"
+    if [[ -x $hook ]]; then
+        "$hook" "$@" || return 1
+    elif [[ ${startdir%/*} == */packages ]]; then
+        printf '==> ERROR: %s\n' "settings-pages-hook.sh is missing or not executable in the tree this folder is built in (packages/): the packaging tree is broken" >&2
+        return 1
+    else
+        printf '==> WARNING: %s\n' "settings-pages-hook.sh is not here (it belongs to Hyprnux's packaging tooling): skipped, the page ships without its attestation and stays locked in Settings" >&2
+    fi
 }
 
 package() {
     cd "$startdir"
+    local theme="$startdir/../hyprnux-desktop-theme"
 
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-MIT LICENSE-APACHE
     install -Dm755 "$srcdir/target/release/hyprnux-desktop-sync" "$pkgdir/usr/bin/hyprnux-desktop-sync"
+
+    # The theme tool, and the program the Settings page below declares as the
+    # live source of its list of themes: root's, 755, and never changed after
+    # the hash below is taken (!strip above).
+    install -Dm755 "$srcdir/target-theme/release/hyprnux-theme" "$pkgdir/usr/bin/hyprnux-theme"
+    install -Dm755 "$srcdir/target-theme/release/hyprnux-theme-provider" "$pkgdir/usr/bin/hyprnux-theme-provider"
+
+    # The technical page names the provider by its SHA-256. The page in the
+    # repository holds zeros; the installed page holds the hash of the
+    # installed program. It stays in a folder named after the package, the one
+    # name a provider may read the library under.
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/$pkgname" provider
+    install -dm755 "$pages"
+    provider=$(sha256sum "$pkgdir/usr/bin/hyprnux-theme-provider")
+    jq --arg provider "${provider%% *}" '.providers.themes.sha256 = $provider' \
+        "$theme/settings.d/$pkgname/theme-provider.json" >"$pages/theme-provider.json"
+    chmod 644 "$pages/theme-provider.json"
+    # The hash is a real one, never the zeros the page holds here.
+    jq -e '.providers.themes.sha256
+        | test("^[0-9a-f]{64}$") and (test("^0+$") | not)' \
+        "$pages/theme-provider.json" >/dev/null
+
+    # Last, once the page is in $pkgdir: its attestation, and its signature
+    # put back from the cache when its digest is signed already. It never asks
+    # and never signs; without Hyprnux's packaging tooling signing the build it
+    # fails the package, since a version 1 page of org.hyprnux.desktop-sync
+    # would stay locked. Built alone, without that tooling, _pages_hook says it
+    # skips the hook and the page stays locked.
+    _pages_hook "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" "/usr/share/hyprnux/settings.d/$pkgname"
 }
