@@ -1,0 +1,92 @@
+# Maintainer: Hyprnux Team
+
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# Quickshell, the toolkit the Hyprnux shell is written with. This recipe is
+# forked from Arch's extra/quickshell 0.3.2-1: same upstream source, same
+# build, same dependencies.
+#
+# Why Hyprnux builds it: Quickshell links against private Qt interfaces, which
+# Qt changes between its patch releases, and it warns by itself that a build
+# run on another Qt than the one it was made with is likely to crash. Arch does
+# not rebuild it when Qt moves, so the distribution does, each time Arch moves
+# qt6-base or qt6-declarative (the rebuild-with line below). Qt itself is not
+# held back, and no dependency names an exact Qt version: `pacman -Syu` stays
+# free to take Qt first, and the rebuilt package follows.
+#
+# What differs from Arch's recipe: x86_64 only, the distributor is named
+# Hyprnux, and the build says that no debug information is available, as the
+# Hyprnux repositories carry no -debug package (`!debug`).
+#
+# While this folder exists it shadows Arch's quickshell, and an Arch update of
+# it does not reach users: scripts/check-arch-shadow.sh alerts when Arch moves
+# past the version below. Then fork Arch's new recipe again.
+# Shadows Arch: extra/quickshell 0.3.2-1
+# hyprnux-rebuild-with: qt6-base qt6-declarative
+pkgname=quickshell
+pkgver=0.3.2
+pkgrel=2
+pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
+arch=('x86_64')
+url="https://git.outfoxxed.me/$pkgname/$pkgname"
+license=(LGPL-3.0-only)
+depends=(cpptrace libcpptrace.so
+         glibc # libc.so libm.so
+         hicolor-icon-theme
+         jemalloc libjemalloc.so
+         libdrm # libdrm.so
+         libgcc libgcc_s.so
+         libglvnd libEGL.so libOpenGL.so
+         libpipewire libpipewire-0.3.so
+         libstdc++ libstdc++.so
+         libxcb # libxcb.so
+         mesa # libgbm.so
+         pam libpam.so
+         polkit
+         qt6-base # libQt6Core.so libQt6DBus.so libQt6Gui.so libQt6Network.so libQt6Widgets.so
+         qt6-declarative # libQt6Qml.so libQt6Quick.so
+         qt6-svg
+         qt6-wayland # libQt6WaylandClient.so
+         wayland libwayland-client.so)
+makedepends=(cli11
+             cmake
+             ninja
+             qt6-shadertools
+             spirv-tools
+             vulkan-headers
+             wayland-protocols)
+options=('!debug')
+_archive="$pkgname-$pkgver"
+source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+
+build() {
+	cd "$pkgname"
+	local cmake_options=(
+		-D CMAKE_BUILD_TYPE=RelWithDebInfo
+		-D DISTRIBUTOR='Hyprnux'
+		-D DISTRIBUTOR_DEBUGINFO_AVAILABLE=No
+		-D CRASH_REPORTER=Off
+		-D CMAKE_INSTALL_PREFIX=/usr
+		-D INSTALL_QML_PREFIX=lib/qt6/qml
+	)
+	cmake -G Ninja -B build -W no-dev "${cmake_options[@]}"
+	cmake --build build
+}
+
+package() {
+	cd "$pkgname"
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}

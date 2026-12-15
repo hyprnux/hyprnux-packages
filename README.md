@@ -20,6 +20,9 @@ is in another repository.
 - `hyprnux-voice`:
   [hyprnux/hyprnux-voice](https://github.com/hyprnux/hyprnux-voice), at the
   tag of the recipe's `pkgver`.
+- `quickshell`: [Quickshell](https://git.outfoxxed.me/quickshell/quickshell),
+  Arch's recipe of `extra/quickshell` forked, so that it is built again each
+  time Arch moves Qt. The recipe fetches the release of its `pkgver` itself.
 - `hyprnux-camera-dkms`, `hyprnux-camera-ir-dkms`,
   `hyprnux-camera-relay`, `hyprnux-camera-stack`, `hyprnux-camera-tuning`,
   `hyprnux-gaze` and `hyprnux-gaze-profile-ipu6-hm1092`:
