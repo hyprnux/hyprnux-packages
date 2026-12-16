@@ -171,6 +171,8 @@ package_hyprnux-store() {
         'gnupg'
         # The user units (the daily update check).
         'systemd'
+        # gio launch starts an installed app (the Open action).
+        'glib2'
         # The catalog: /usr/share/swcatalog (Arch's AppStream data and icons).
         'archlinux-appstream-data'
         # The root helper, at this exact version: an installed store can
