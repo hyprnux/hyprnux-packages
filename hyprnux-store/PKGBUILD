@@ -38,7 +38,7 @@ fi
 # with Hyprnux's Settings pages hook.
 pkgbase=hyprnux-store
 pkgname=(hyprnux-store hyprnux-store-helper)
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 arch=('x86_64')
 url="https://hyprnux.org"

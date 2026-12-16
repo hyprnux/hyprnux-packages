@@ -24,8 +24,8 @@ unset _d
 # hyprnux-hyprland-settings's, which this one depends on: Settings, which needs them, then never
 # installs Hyprland with them.
 pkgname=hyprnux-hyprland
-pkgver=1.0.1
-pkgrel=2
+pkgver=1.1.0
+pkgrel=1
 pkgdesc="Hyprnux's Hyprland configuration: the base config, its binds, rules and session"
 # x86_64 from when it shipped the Settings utility, a Rust binary. It no longer does,
 # and stays x86_64 so that the package's file name does not change.

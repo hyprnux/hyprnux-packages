@@ -21,7 +21,7 @@ if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
 fi
 
 pkgname=hyprnux-firstboot
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 pkgdesc="Hyprnux first-boot engine: the root service behind the setup wizard"
 arch=('x86_64')

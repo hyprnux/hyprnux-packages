@@ -17,7 +17,7 @@ unset _d
 # machine (makedepends): a new shell gives this package a new build (the line below).
 # hyprnux-rebuild-with: hyprnux-shell
 pkgname=hyprnux-login
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 pkgdesc="Hyprnux login screen: Quickshell on greetd"
 arch=('x86_64')

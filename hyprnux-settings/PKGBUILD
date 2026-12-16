@@ -30,8 +30,8 @@ fi
 # catalogs ($settings.*), so they are of no use without the app.
 pkgbase=hyprnux-settings
 pkgname=(hyprnux-settings hyprnux-settings-pages)
-pkgver=1.0.1
-pkgrel=2
+pkgver=1.1.0
+pkgrel=1
 pkgdesc="Hyprnux Settings, generated from each package's settings manifests"
 arch=('x86_64')
 url="https://hyprnux.org"

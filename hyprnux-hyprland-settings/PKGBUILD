@@ -25,7 +25,7 @@ unset _d
 # The version is set by Hyprnux's packaging tooling when a change is released: nothing writes
 # pkgver or pkgrel by hand.
 pkgname=hyprnux-hyprland-settings
-pkgver=1.0.1
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="The Hyprland utility of Hyprnux Settings and the Settings pages that use it"
 arch=('x86_64')

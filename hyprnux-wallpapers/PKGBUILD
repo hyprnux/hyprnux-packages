@@ -53,7 +53,7 @@ fi
 
 pkgname=hyprnux-wallpapers
 pkgver=1.0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Hyprnux default wallpapers"
 arch=('any')
 url="https://hyprnux.org"
