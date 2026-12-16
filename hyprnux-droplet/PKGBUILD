@@ -21,17 +21,31 @@ pkgdesc="Hardware optimization droplets for Hyprnux"
 arch=('x86_64')
 url="https://github.com/hyprnux/hyprnux-droplet"
 license=('MIT')
-makedepends=('cargo' 'rust')
+# gnupg (gpgv) and jq: the pages hook, at the end of package_hyprnux-droplet(),
+# checks the cached signature of the pages against its anchor; package() itself
+# writes the provider's hash into the pages with jq.
+makedepends=('cargo' 'rust' 'gnupg' 'jq')
 # check()'s t50 parses every fixture's .lua patch with /usr/bin/luac.
 checkdepends=('lua')
 source=()
 sha256sums=()
 
+# The CLI package also ships the Droplets pages of Settings and their
+# provider (settings/provider/, a crate of its own with its own Cargo.lock,
+# installed as /usr/lib/hyprnux-droplet/settings-provider). The pages hold
+# zeros for the provider's SHA-256; package_hyprnux-droplet() writes the hash
+# of the installed program into them. They are version 1 pages of an app
+# reserved for Hyprnux: Settings opens them only attested and signed, so that
+# function ends with Hyprnux's Settings pages hook.
+
 # The committed Cargo.lock's crates, fetched here with the network; build()
-# and check() run offline (`--frozen`) from them.
+# and check() run offline (`--frozen`) from them. The workspace and the
+# Settings provider are two graphs: two locks.
 prepare() {
     cd "$startdir"
     cargo fetch --locked --target "$(rustc --print host-tuple)"
+    cargo fetch --locked --manifest-path settings/provider/Cargo.toml \
+        --target "$(rustc --print host-tuple)"
 }
 
 # Out of tree ($srcdir/target): the folder is read-only in the release build
@@ -39,6 +53,10 @@ prepare() {
 build() {
     cd "$startdir"
     CARGO_TARGET_DIR="$srcdir/target" cargo build --release --workspace --frozen
+    # The Settings provider: a crate of its own (its own workspace), built in
+    # a folder of its own, so target/ keeps holding the engine's binaries.
+    CARGO_TARGET_DIR="$srcdir/target-provider" cargo build --release --frozen \
+        --manifest-path settings/provider/Cargo.toml
 }
 
 # The tests build in a folder of their own: with dev-dependencies on, cargo
@@ -47,6 +65,32 @@ build() {
 check() {
     cd "$startdir"
     CARGO_TARGET_DIR="$srcdir/target-check" cargo test --release --workspace --frozen
+    # The Settings provider's tests, in a folder of their own: they read the
+    # pages and catalogs next to the crate, and the installed program stays
+    # the one build() made.
+    CARGO_TARGET_DIR="$srcdir/target-provider-check" cargo test --release --frozen \
+        --manifest-path settings/provider/Cargo.toml
+}
+
+# _pages_hook ARGUMENT...: runs Hyprnux's Settings pages hook, the last
+# command of package_hyprnux-droplet(). The hook belongs to Hyprnux's
+# packaging tooling, in scripts/ at the top of the tree this folder is built
+# in. Built by that tooling the hook is there and its failure fails the build.
+# Built alone from an export of this recipes folder (README) there is no such
+# tree: the hook is skipped, said so, and the build goes on; the pages then
+# ship without their attestation and Settings keeps them locked. Inside a
+# folder named packages/ (every tree the tooling builds from) a hook that is
+# missing or not executable is a broken tree: it fails, it is never a skip.
+_pages_hook() {
+    local hook="$startdir/../../scripts/settings-pages-hook.sh"
+    if [[ -x $hook ]]; then
+        "$hook" "$@" || return 1
+    elif [[ ${startdir%/*} == */packages ]]; then
+        printf '==> ERROR: %s\n' "settings-pages-hook.sh is missing or not executable in the tree this folder is built in (packages/): the packaging tree is broken" >&2
+        return 1
+    else
+        printf '==> WARNING: %s\n' "settings-pages-hook.sh is not here (it belongs to Hyprnux's packaging tooling): skipped, the pages ship without their attestation and stay locked in Settings" >&2
+    fi
 }
 
 package_hyprnux-droplet() {
@@ -56,11 +100,25 @@ package_hyprnux-droplet() {
     depends=('pacman' 'jq' 'systemd' 'procps-ng' 'curl')
     # Set by `repo local add` (local_dirs, local_apply): kept on upgrade.
     backup=('etc/hyprnux/droplets/repos.yaml')
-    
+    # Settings and polkit are never dependencies: the engine, its units and
+    # the helper work without them, and the pages are then read by no one.
+    optdepends=(
+        'hyprnux-settings: the Droplets pages of Settings'
+        'polkit: pkexec, which the install, remove and undo buttons of those pages run the helper through'
+    )
+    # The pages name the provider by its SHA-256, taken from the program
+    # installed below: makepkg must not change it afterwards, so nothing of
+    # this package is stripped by makepkg (the provider's release profile
+    # strips it, settings/provider/Cargo.toml; the engine's binary is stripped
+    # below). This is this package's alone: the GUI package keeps the default.
+    options=('!strip' '!debug')
+
     cd "$startdir"
-    
-    # Install CLI binary
+
+    # Install CLI binary. The workspace's release profile does not strip, and
+    # makepkg is told not to, so it is stripped here, as makepkg would.
     install -Dm755 "$srcdir/target/release/hyprnux-droplet" "$pkgdir/usr/bin/hyprnux-droplet"
+    strip --strip-all "$pkgdir/usr/bin/hyprnux-droplet"
     
     # Install pacman hook
     install -Dm644 "hooks/hyprnux-droplet.hook" "$pkgdir/usr/share/libalpm/hooks/hyprnux-droplet.hook"
@@ -99,6 +157,13 @@ package_hyprnux-droplet() {
         "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-upgrade.service"
     ln -s ../hyprnux-droplet-upgrade.service \
         "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/hyprnux-droplet-upgrade.service"
+    # The inventory unit: at every boot, writes the inventory the Settings
+    # pages show (/run/org.hyprnux.droplet/inventory.json), a oneshot with no
+    # timer. Enabled by its link here, like the units above.
+    install -Dm644 systemd/hyprnux-droplet-inventory.service \
+        "$pkgdir/usr/lib/systemd/system/hyprnux-droplet-inventory.service"
+    ln -s ../hyprnux-droplet-inventory.service \
+        "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/hyprnux-droplet-inventory.service"
     # The folder of the operation file that Settings reads, made at every
     # boot since /run is empty.
     install -Dm644 tmpfiles.d/hyprnux-droplet.conf "$pkgdir/usr/lib/tmpfiles.d/hyprnux-droplet.conf"
@@ -138,6 +203,47 @@ package_hyprnux-droplet() {
 
     # Install default configuration
     install -Dm644 "config/repos.yaml.example" "$pkgdir/etc/hyprnux/droplets/repos.yaml"
+
+    # The Settings helper, run by pkexec under its polkit action (the action
+    # names this path and its first argument; the script checks the rest).
+    install -Dm755 settings/settings-helper "$pkgdir/usr/lib/hyprnux-droplet/settings-helper"
+    install -Dm644 polkit/org.hyprnux.droplet.apply.policy \
+        "$pkgdir/usr/share/polkit-1/actions/org.hyprnux.droplet.apply.policy"
+
+    # The pages' provider, at the path the pages name: root's, 755, and never
+    # changed after the hash below is taken (!strip above).
+    install -Dm755 "$srcdir/target-provider/release/settings-provider" \
+        "$pkgdir/usr/lib/hyprnux-droplet/settings-provider"
+
+    # The Droplets pages and their catalogs: version 1, the provider and the
+    # root helper are the package's own. The pages in the repository hold
+    # zeros for the provider's hash; the installed pages hold the hash of the
+    # installed program. No link may ship with them: Hyprnux's packaging
+    # tooling checks that before the build.
+    local src=settings/settings.d
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprnux-droplet"
+    install -Dm644 -t "$pages/locales" "$src"/locales/*.json
+    local provider page
+    provider=$(sha256sum "$pkgdir/usr/lib/hyprnux-droplet/settings-provider")
+    for page in droplets-detected droplets-compatible; do
+        jq --arg provider "${provider%% *}" '.providers.droplets.sha256 = $provider' \
+            "$src/$page.json" >"$pages/$page.json"
+        chmod 644 "$pages/$page.json"
+        # The hash is a real one, never the zeros the page holds here.
+        jq -e '.providers.droplets.sha256
+            | test("^[0-9a-f]{64}$") and (test("^0+$") | not)' \
+            "$pages/$page.json" >/dev/null
+    done
+
+    # Last, once the pages and their catalogs are in $pkgdir: their
+    # attestation, and their signature put back from the cache when their
+    # digest is signed already. It never asks and never signs; without
+    # Hyprnux's packaging tooling signing the build it fails the package,
+    # since a version 1 page of org.hyprnux.droplet would stay locked. Built
+    # alone, without that tooling, _pages_hook says it skips the hook and the
+    # pages stay locked.
+    _pages_hook "$pkgdir" "$pkgname" \
+        "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-droplet
 }
 
 package_hyprnux-droplet-gui() {

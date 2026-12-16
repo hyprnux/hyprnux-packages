@@ -95,7 +95,7 @@ tooling lays the tree out.
 Two steps of a recipe belong to that tooling and not to this repository: the
 check that no link ships in a package's `settings.d`, which the tooling runs
 on the exported folder, and the Settings pages hook that ends the
-`hyprnux-pets` and `hyprnux-store` recipes, which signs their pages. Built alone as above, a recipe
+`hyprnux-droplet`, `hyprnux-pets` and `hyprnux-store` recipes, which signs their pages. Built alone as above, a recipe
 that calls the hook says so and skips it: the page ships without its
 attestation and Settings keeps it locked. Keep the folders in a parent that is
 not itself named `packages`: inside such a folder the hook is required, and a
