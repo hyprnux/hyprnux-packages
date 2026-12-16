@@ -47,7 +47,9 @@ license=('MIT' 'Apache-2.0')
 # icon theme before Hatter, stays optional so pacman -Qdt keeps it.
 # xorg-xrdb is the tool the shell runs for its xrdb op, the X11 apps' Xft.dpi
 # (ops.rs).
-depends=('hyprnux-gtk-theme' 'hyprnux-qt-style'
+# hyprnux-gtk-theme>1.0.1: the CSS layers it writes point at the window button
+# icons (SVG) that only a GTK theme newer than 1.0.1 installs.
+depends=('hyprnux-gtk-theme>1.0.1' 'hyprnux-qt-style'
          'hatter-icon-theme' 'hyprnux-fonts' 'ttf-jetbrains-mono'
          'hyprnux-configs' 'xorg-xrdb')
 optdepends=(
