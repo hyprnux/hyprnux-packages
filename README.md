@@ -11,7 +11,7 @@ is in another repository.
 - `hyprnux-wallpapers`:
   [hyprnux/hyprnux-wallpapers](https://github.com/hyprnux/hyprnux-wallpapers),
   at the tag of the recipe's `pkgver`.
-- `hyprnux-droplet` and `hyprnux-droplet-gui`:
+- `hyprnux-droplet`:
   [hyprnux/hyprnux-droplet](https://github.com/hyprnux/hyprnux-droplet), at
   the tag of the recipe's `pkgver`.
 - `hyprnux-store` and `hyprnux-store-editorial`:
@@ -63,7 +63,7 @@ git clone https://github.com/hyprnux/hyprnux-wallpapers
 git -C hyprnux-wallpapers archive v<pkgver> | tar -x -C build/hyprnux-wallpapers
 ```
 
-`hyprnux-droplet` builds its two packages from the Cargo workspace at the root
+`hyprnux-droplet` builds its package from the Cargo workspace at the root
 of its code's repository, which its recipe expects in the same folder. Export
 the tag of the recipe's `pkgver` from that repository into the folder before
 running makepkg:

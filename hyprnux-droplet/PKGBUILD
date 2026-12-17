@@ -14,7 +14,7 @@ done
 unset _d
 
 pkgbase=hyprnux-droplet
-pkgname=('hyprnux-droplet' 'hyprnux-droplet-gui')
+pkgname=('hyprnux-droplet')
 pkgver=1.1.0
 pkgrel=1
 pkgdesc="Hardware optimization droplets for Hyprnux"
@@ -110,7 +110,7 @@ package_hyprnux-droplet() {
     # installed below: makepkg must not change it afterwards, so nothing of
     # this package is stripped by makepkg (the provider's release profile
     # strips it, settings/provider/Cargo.toml; the engine's binary is stripped
-    # below). This is this package's alone: the GUI package keeps the default.
+    # below).
     options=('!strip' '!debug')
 
     cd "$startdir"
@@ -244,17 +244,4 @@ package_hyprnux-droplet() {
     # pages stay locked.
     _pages_hook "$pkgdir" "$pkgname" \
         "${epoch:+$epoch:}$pkgver-$pkgrel" /usr/share/hyprnux/settings.d/hyprnux-droplet
-}
-
-package_hyprnux-droplet-gui() {
-    pkgdesc="GUI for Hyprnux hardware optimization droplets"
-    depends=('hyprnux-droplet' 'gtk3')
-    
-    cd "$startdir"
-    
-    # Install GUI binary
-    install -Dm755 "$srcdir/target/release/hyprnux-droplet-gui" "$pkgdir/usr/bin/hyprnux-droplet-gui"
-    
-    # Install desktop file
-    install -Dm644 "gui/hyprnux-droplet.desktop" "$pkgdir/usr/share/applications/hyprnux-droplet.desktop"
 }
