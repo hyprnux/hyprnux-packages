@@ -115,6 +115,8 @@ package_hyprnux-droplet() {
 
     cd "$startdir"
 
+    install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
+
     # Install CLI binary. The workspace's release profile does not strip, and
     # makepkg is told not to, so it is stripped here, as makepkg would.
     install -Dm755 "$srcdir/target/release/hyprnux-droplet" "$pkgdir/usr/bin/hyprnux-droplet"
