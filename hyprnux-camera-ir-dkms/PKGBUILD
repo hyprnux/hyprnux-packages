@@ -53,7 +53,7 @@ install=hyprnux-camera-ir-dkms.install
 source=(dkms.conf
         kernel-series
         Kbuild)
-sha256sums=('40ba1afcdf2b0e1a6824d872c490eccb9878e05e8d64bc43aa959df9ca8a11cd'
+sha256sums=('1c190c6c2b053cb907ba131c612bf6bb23bded9505b2dfa3927f9d2556e4576b'
             'ffaaed0500efbe75a6ff995c7df35e7f054393483b70b180610d41c9dd1055da'
             'c0be464664932adac6ff7b944de68c0c99a3268db72e766dd30ff762857051ef')
 # Every file of the DKMS tree but dkms.conf, as built and checked against

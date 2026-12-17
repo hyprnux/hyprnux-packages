@@ -108,7 +108,7 @@ sha256sums=('91508d29125392c331ec2d6c30093c1034d19e88efddac9502ac61e70de86595'
             'd61b235db71af64a85f0244fb1a7db1e5886545e32187a4edc244a376ee0937e'
             '5ba175b3b96e34fc65ca1cc3bda6c3a4a65d8bbecdda03e342a9a433312280ee'
             '4023e2a53ad9bc4093970d39207e2cacba120a345c0d862a178753008d672fdd'
-            '72f459b9292c19fcee0e3d76ee6e0b0fdd0a4ef077e6401762ca03af23abf031')
+            'e51f021882b77f90c479a8eb573017ce595b208cefa6dc80e77a73a064ec2842')
 
 build() {
     # The archive's top folder: v4l2-relayd-<commit>.
