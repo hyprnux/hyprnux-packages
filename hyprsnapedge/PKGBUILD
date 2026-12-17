@@ -27,7 +27,7 @@ unset _d
 # hyprnux-rebuild-with: hyprland aquamarine
 pkgname=hyprsnapedge
 pkgver=0.1.1
-pkgrel=1
+pkgrel=2
 _tag_commit=faf6ece2aa54c0366d77677fbe8b106f1a696f73 # v0.1.1
 pkgdesc="Snap zone of a dragged window for Hyprland, so a shell can preview where it would land"
 arch=('x86_64')
