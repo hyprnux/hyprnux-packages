@@ -17,7 +17,7 @@ unset _d
 # Hyprland configuration in this folder is packaged by ../hyprnux-hyprland.
 pkgname=hyprnux-configs
 pkgver=1.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Hyprnux defaults outside Hyprland: the fish shell and foot terminal setup"
 arch=('any')
 url="https://hyprnux.org"

@@ -26,7 +26,7 @@ unset _d
 # pkgver or pkgrel by hand.
 pkgname=hyprnux-hyprland-settings
 pkgver=1.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="The Hyprland utility of Hyprnux Settings and the Settings pages that use it"
 arch=('x86_64')
 url="https://hyprnux.org"

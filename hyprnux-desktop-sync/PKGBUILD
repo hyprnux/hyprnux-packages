@@ -31,7 +31,7 @@ fi
 # signed, so package() ends with Hyprnux's Settings pages hook.
 pkgname=hyprnux-desktop-sync
 pkgver=1.3.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Hyprnux's desktop-wide font + dark/light sync generator (GTK/Qt/Hyprland/X11) and the desktop theme tool"
 arch=('x86_64')
 url="https://hyprnux.org"
