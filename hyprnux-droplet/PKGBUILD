@@ -186,7 +186,6 @@ package_hyprnux-droplet() {
     # Create required directories
     install -dm755 "$pkgdir/etc/hyprnux/droplets"
     install -dm755 "$pkgdir/var/lib/hyprnux/droplets"
-    install -dm755 "$pkgdir/var/lib/hyprnux/droplets/backups"
     install -dm755 "$pkgdir/usr/share/hyprnux/droplets"
 
     # Hardware droplets shipped with the engine (droplets/<name>/droplet.yaml):
