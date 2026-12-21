@@ -20,7 +20,7 @@ pkgrel=2
 pkgdesc="Hardware optimization droplets for Hyprnux"
 arch=('x86_64')
 url="https://github.com/hyprnux/hyprnux-droplet"
-license=('MIT')
+license=('GPL-3.0-or-later' 'MIT' 'Apache-2.0')
 # gnupg (gpgv) and jq: the pages hook, at the end of package_hyprnux-droplet(),
 # checks the cached signature of the pages against its anchor; package() itself
 # writes the provider's hash into the pages with jq.
