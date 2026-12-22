@@ -1,0 +1,181 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+# The broker the control center's cast tile runs, and the engine
+# it runs. The broker checks the engine, the config and the pairings, and
+# runs the engine in a bubblewrap sandbox with the screen and the sound it
+# hands it. The engine is doubletake (LGPL-3.0) at a pinned upstream commit
+# with our patches (engine/patches, see engine/README.md), built offline
+# from the Go modules below: /usr/lib/hyprnux-beam/beam-engine, unless
+# ~/.config/hyprnux/beam.json names another one. No service, no setuid, no
+# listening port.
+
+pkgname=hyprnux-beam
+pkgver=1.0.1
+pkgrel=1
+pkgdesc="Hyprnux screen cast: sends the screen and its sound to a receiver on the local network"
+arch=('x86_64')
+url="https://hyprnux.org"
+# The broker GPL-3.0-or-later; the engine LGPL-3.0-only; the Go modules it
+# is built with MIT (aead/*), BSD-3-Clause (golang.org/x/*) and
+# BSD-2-Clause with BSD-3-Clause (howett.net/plist).
+license=('GPL-3.0-or-later' 'LGPL-3.0-only' 'MIT' 'BSD-2-Clause' 'BSD-3-Clause')
+depends=(
+    'glibc'
+    'gcc-libs'
+    # The engine's sandbox (/usr/bin/bwrap).
+    'bubblewrap'
+    # The screen it extends to (/usr/bin/hyprctl).
+    'hyprland'
+    # The sound it sends (/usr/bin/pactl, /usr/bin/parec).
+    'libpulse'
+    # The screens it finds on the local network (/usr/bin/avahi-browse).
+    'avahi'
+    # The screen it sends, through the screen-share portal.
+    'xdg-desktop-portal'
+    # The engine's pipelines: gst-launch-1.0 and gst-inspect-1.0, fdsrc and
+    # fdsink (gstreamer); videoconvert, videoscale, compositor, audioconvert
+    # (base); rtph264pay (good); h264parse, openh264enc, rawaudioparse
+    # (bad); x264enc (ugly); pipewiresrc, the portal's screen (pipewire).
+    'gstreamer'
+    'gst-plugins-base'
+    'gst-plugins-good'
+    'gst-plugins-bad'
+    'gst-plugins-ugly'
+    'gst-plugin-pipewire'
+)
+optdepends=('gst-plugin-va: hardware H.264 encoding (vah264enc)')
+makedepends=('cargo' 'rust' 'go')
+# The engine used to come in a separate local package.
+conflicts=('hyprnux-beam-engine')
+replaces=('hyprnux-beam-engine')
+
+# The engine's upstream commit, and the Go modules it builds with (go.sum
+# lists the same ones; go checks them against it). The modules come from
+# proxy.golang.org as the go command fetches them, laid out in prepare() as
+# a file proxy, so the build reads no network.
+_dt=ae067228d76df011375164814b729932ed55ca2f
+_proxy=https://proxy.golang.org
+_mods=(
+    github.com/aead/chacha20poly1305@v0.0.0-20201124145622-1a5aba2a8b29
+    github.com/aead/chacha20@v0.0.0-20180709150244-8b13a72661da
+    github.com/aead/poly1305@v0.0.0-20180717145839-3fee0db0b635
+    golang.org/x/crypto@v0.31.0
+    golang.org/x/sys@v0.28.0
+    howett.net/plist@v1.0.1
+)
+source=("doubletake-${_dt:0:8}.tar.gz::https://github.com/omarroth/doubletake/archive/$_dt.tar.gz")
+noextract=()
+for _m in "${_mods[@]}"; do
+    for _x in mod zip; do
+        source+=("${_m//\//_}.$_x::$_proxy/${_m%@*}/@v/${_m#*@}.$_x")
+    done
+    noextract+=("${_m//\//_}.zip")
+done
+unset _m _x
+sha256sums=('e6c213bb221f4598e7e5e35804e8066b5b49a15ca2fb685729c9cf4ad82a20b7'
+            '1a3a5b259aa95f63d592ac030bd7f32a91a3cf8bfa7c9a3bcc4c78aa4f553dca'
+            'b64f1b8a5d4496584df2ec7db5cdb4752fb47ed29efcdf3fc63c11ee00f5b259'
+            '1c1794b68a52747b4886d9db475d49d33292c58de410c3c100864977f8bf05b9'
+            'b16187c03f4b29b84aaaf661f5e5dc7d15d66611e1b45b4add5fca42784ca74c'
+            '7f1a24e13bb4749abf8e74a5896d923a8162ac113147599e0d298ef03038c13c'
+            '8dc77a2ba9677a2342bfffdf9ed542149783792c68f22ffa21fd0b9ecabdf9d7'
+            'd9b77e394a68075877cb53b5034517bcff5a0d537e758cde578e5ed20713a5ec'
+            '7cbc5fbc206b07db3c691ad59bc1b31f2c32a1dae2b04c9a7772f93a696381bf'
+            'd227b325f621f4ebe28d39ba773ea99b870f393b7c09c34592c365b16dd560de'
+            '0ed47a83fe7d7a7e743e815172bc10c1ac0ed0d31ebb095e75717428e09aa895'
+            'c82cd5b5579d83db1ba908f04184b56c04fb4a9052042e832ce68f7adc739335'
+            'a73da26d715d28d6086411893d10d9efdf7c023f208518180aeaec7da7485a21')
+
+prepare() {
+    # The crates, fetched here with the network: build() runs cargo offline
+    # (`--frozen`) from them.
+    (cd "$startdir" && cargo fetch --locked --target "$(rustc --print host-tuple)")
+
+    cd "$srcdir/doubletake-$_dt"
+    local p
+    for p in "$startdir"/engine/patches/*.patch; do
+        patch --forward --strip=1 --quiet --input="$p"
+    done
+
+    local m
+    for m in "${_mods[@]}"; do
+        install -d "$srcdir/goproxy/${m%@*}/@v"
+        cp "$srcdir/${m//\//_}.mod" "$srcdir/goproxy/${m%@*}/@v/${m#*@}.mod"
+        cp "$srcdir/${m//\//_}.zip" "$srcdir/goproxy/${m%@*}/@v/${m#*@}.zip"
+    done
+}
+
+build() {
+    cd "$startdir"
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
+
+    # The engine, from an empty environment: no network (the file proxy, no
+    # checksum database), no C (CGO off), no build paths in the binary
+    # (-trimpath), position-independent, without symbols. The same commit
+    # and toolchain give the same file.
+    cd "$srcdir/doubletake-$_dt"
+    env -i PATH=/usr/bin HOME="$srcdir" \
+        GOENV=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 \
+        GOPROXY="file://$srcdir/goproxy" GOSUMDB=off GOPRIVATE= GONOSUMDB= \
+        GOPATH="$srcdir/go" GOMODCACHE="$srcdir/go/mod" GOCACHE="$srcdir/go/cache" \
+        GOFLAGS='-mod=readonly -modcacherw -trimpath -buildvcs=false' \
+        go build -tags hyprnux_engine -buildmode=pie -ldflags='-s -w' \
+        -o "$srcdir/beam-engine" ./cmd/doubletake
+}
+
+# No check() here: the tests check folders' owners from / down, and a
+# package build runs under a folder anyone can write (/var/tmp), which they
+# rightly refuse. They run in the crate's gate instead (cargo test, from the
+# checkout), and cast's on the container bench of the Hyprnux meta repository
+# (tests/beam-bench); the engine's in its own (engine/README.md).
+
+package() {
+    install -Dm755 "$srcdir/target/release/hyprnux-beam" "$pkgdir/usr/bin/hyprnux-beam"
+    install -Dm755 "$srcdir/beam-engine" "$pkgdir/usr/lib/hyprnux-beam/beam-engine"
+
+    local lic="$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 "$startdir/../../LICENSE-GPL-3.0" "$lic/LICENSE"
+    install -Dm644 "$srcdir/doubletake-$_dt/LICENSE" "$lic/engine/LICENSE"
+    install -Dm644 "$srcdir/doubletake-$_dt/COPYING.GPL" "$lic/engine/COPYING.GPL"
+    local m f
+    for m in "${_mods[@]}"; do
+        for f in LICENSE PATENTS; do
+            if bsdtar -tf "$srcdir/${m//\//_}.zip" "$m/$f" >/dev/null 2>&1; then
+                install -d "$lic/engine/${m%@*}"
+                bsdtar -xOf "$srcdir/${m//\//_}.zip" "$m/$f" >"$lic/engine/${m%@*}/$f"
+                chmod 644 "$lic/engine/${m%@*}/$f"
+            fi
+        done
+    done
+
+    # The engine's complete source, as the LGPL asks of whoever passes it on:
+    # upstream's archive as downloaded, our patches, the modules and how to
+    # build them (README.md).
+    local src="$pkgdir/usr/share/$pkgname/engine-source"
+    install -Dm644 "$srcdir/doubletake-${_dt:0:8}.tar.gz" "$src/doubletake-${_dt:0:8}.tar.gz"
+    install -Dm644 -t "$src/patches" "$startdir"/engine/patches/*.patch
+    install -Dm644 "$startdir/engine/README.md" "$src/README.md"
+    for m in "${_mods[@]}"; do
+        install -Dm644 -t "$src/modules" "$srcdir/${m//\//_}.mod" "$srcdir/${m//\//_}.zip"
+    done
+}
