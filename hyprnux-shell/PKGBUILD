@@ -1,12 +1,12 @@
 # Maintainer: Hyprnux Team
 
-# Built from an export of one commit (scripts/build-package.sh, or
-# hyprnux-repo release), never in a git checkout: its working tree can hold
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
 _d=${startdir:-}
 while [[ -n $_d && $_d != / ]]; do
     if [[ -e $_d/.git ]]; then
-        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
         exit 1
     fi
     _d=${_d%/*}
@@ -22,9 +22,10 @@ url="https://hyprnux.org"
 # First the licence of the shell and of the helpers built into it
 # (docs/licensing.md), the one hyprnux-pets' Settings page carries too (its
 # tests/run-tests.sh reads it here); then the fonts' (assets/fonts, each
-# with its OFL text) and the plural rules' (services/i18n/plurals.mjs, from
+# with its OFL text), the icon font's (MIT, assets/icons/Phosphor.ttf, its text
+# in licenses/) and the plural rules' (services/i18n/plurals.mjs, from
 # make-plural, its notice in the file).
-license=('GPL-3.0-or-later' 'OFL-1.1' 'Unicode-DFS-2016')
+license=('GPL-3.0-or-later' 'OFL-1.1' 'MIT' 'Unicode-DFS-2016')
 # The launcher's, the wallpaper's and the app menu's helpers are built into
 # this package: the shell is their only user.
 depends=(
@@ -159,8 +160,7 @@ package() {
     find "$shell_dir" -type f -exec chmod 644 {} +
 
     # Settings reads each package's pages with their catalogs next to them. No link may
-    # ship with them.
-    "$startdir/../../scripts/check-settings-links.sh" settings.d
+    # ship with them: the packaging tooling checks that before anything builds.
     install -dm755 "$pkgdir/usr/share/hyprnux/settings.d"
     cp -r --no-preserve=ownership,mode settings.d "$pkgdir/usr/share/hyprnux/settings.d/hyprnux-shell"
     # Pages for developers, read by a debug Settings from the checkout only, never shipped.
@@ -200,9 +200,11 @@ package() {
     install -dm755 "$pkgdir/usr/lib/systemd/user/${target}.wants"
     ln -s ../hyprnux-shell.service "$pkgdir/usr/lib/systemd/user/${target}.wants/hyprnux-shell.service"
 
-    # The licence texts the fonts and the plural rules ask to be shipped with
-    # the package (the fonts also sit in assets/fonts, next to their files).
+    # The licence texts the fonts, the icon font and the plural rules ask to be
+    # shipped with the package (the fonts also sit in assets/fonts, next to their
+    # files).
     install -Dm644 assets/fonts/OFL-DMSans.txt "$pkgdir/usr/share/licenses/$pkgname/OFL-DMSans.txt"
     install -Dm644 assets/fonts/OFL-JetBrainsMono.txt "$pkgdir/usr/share/licenses/$pkgname/OFL-JetBrainsMono.txt"
     install -Dm644 licenses/Unicode-DFS-2016-make-plural.txt "$pkgdir/usr/share/licenses/$pkgname/Unicode-DFS-2016-make-plural.txt"
+    install -Dm644 licenses/MIT-Phosphor.txt "$pkgdir/usr/share/licenses/$pkgname/MIT-Phosphor.txt"
 }

@@ -1,19 +1,19 @@
 # Maintainer: Hyprnux Team
 
-# Built from an export of one commit (scripts/build-package.sh, or
-# hyprnux-repo release), never in a git checkout: its working tree can hold
+# Built by Hyprnux's packaging tooling from an exported folder (not part of
+# this repository), never in a git checkout: its working tree can hold
 # uncommitted work that would ship in the package.
 _d=${startdir:-}
 while [[ -n $_d && $_d != / ]]; do
     if [[ -e $_d/.git ]]; then
-        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        printf '==> ERROR: %s\n' "build from an exported folder, not from a git checkout" >&2
         exit 1
     fi
     _d=${_d%/*}
 done
 unset _d
 
-# hyprnux-glass (SHELL-668), from this folder's hyprnux-glass/ crate: the
+# hyprnux-glass, from this folder's hyprnux-glass/ crate: the
 # program that writes Hyprnux's hyprglass config, the login screen's glass
 # it writes, and hyprglass's Settings pages, which write what it reads.
 # The plugin is its own package, built from the hyprglass repository's
@@ -71,9 +71,8 @@ package() {
     install -Dm644 "$srcdir/greeter-glass.lua" "$pkgdir/usr/share/hyprnux-glass/greeter-glass.lua"
     # hyprglass's Settings pages (the « Hyprglass » group: general, by area,
     # by app, styles), with their translations, where hyprglass installed
-    # them before (IND-48): Settings and the shell find them by that name.
-    # No link may ship with them.
-    "$startdir/../../scripts/check-settings-links.sh" "$startdir/settings.d"
+    # them before: Settings and the shell find them by that name.
+    # No link may ship with them: the packaging tooling checks that before anything builds.
     local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprglass"
     local page
     for page in hyprglass hyprglass-usage hyprglass-apps hyprglass-styles; do
