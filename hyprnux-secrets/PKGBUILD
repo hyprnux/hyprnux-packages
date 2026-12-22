@@ -1,0 +1,193 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default
+# BUILDDIR takes it as $srcdir: -f builds into it, -c and -C delete it.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+# One build, two programs: the Secrets app (a keyring viewer) and the prompter
+# (the window that asks for a keyring's password). Each is built from its own
+# crate with `cargo build -p`, never `--workspace`, so the features one crate
+# turns on are not unified into the other's.
+#
+# The prompter's package is HELD BACK: it is not in pkgname, so no release and
+# no image can make it. The bench must first see it against the real keyring
+# daemon, and the security review must say so. To make it, a change that
+# says so adds hyprnux-secrets-prompter to pkgname below and removes
+# check-release-hold.sh with its call in build(). Until then
+# scripts/check-release-hold.sh fails the build if anything else names it. A
+# local build of both for the bench changes the pkgname line in an export,
+# never in the checkout.
+pkgbase=hyprnux-secrets
+pkgname=(hyprnux-secrets)
+pkgver=1.0.1
+pkgrel=1
+arch=('x86_64')
+url="https://hyprnux.org"
+# Two applications, both GPL-3.0-or-later (the two libraries are MIT OR Apache-2.0).
+license=('GPL-3.0-or-later')
+# perl: scripts/check-deps.sh, which build() runs, reads attributes with it.
+makedepends=('cargo' 'rust' 'binutils' 'perl')
+# The prompter's bus tests and its start-up test start a private dbus-daemon
+# and read it with busctl, dbus-send and gdbus.
+checkdepends=('dbus' 'glib2' 'systemd')
+# Some crate in the app's graph builds C through the cc crate: makepkg's
+# -flto=auto CFLAGS turn those objects into GCC LTO bytecode that rustc's
+# link does not take. No -debug package.
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+# Where the prompter is installed. Not on PATH: only its unit starts it.
+_helper_dir=/usr/lib/hyprnux-secrets
+
+# Crates fetched once, against the committed Cargo.lock; every later cargo
+# run is offline.
+prepare() {
+    cd "$startdir"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+# Out of tree ($srcdir/target), so a developer's own target/ is untouched.
+#
+# The source gates run here, not in check(): --nocheck must not skip them.
+# check-deps.sh holds the dependency graphs of the two programs and the
+# rules that keep fixtures and test code out of them.
+build() {
+    cd "$startdir"
+    export CARGO_TARGET_DIR="$srcdir/target" CARGO_NET_OFFLINE=true
+    scripts/check-deps.sh
+    scripts/check-release-hold.sh "${pkgname[@]}"
+    cargo build --frozen --release -p hyprnux-secrets
+    cargo build --frozen --release -p hyprnux-secrets-prompter
+}
+
+# The tests build in a folder of their own: with dev-dependencies on, cargo
+# builds the probe crate with its test stand-ins, and the installed binaries
+# must stay the ones build() checked. The bus tests and the start-up test need
+# a private runtime folder and fail, not skip, when they have no bus
+# (HYPRNUX_REQUIRE_BUS). Their sockets stay within the 99 bytes of path dbus
+# accepts even when that folder is long (scripts/short-run-dir.sh). The release
+# profile only: the format and lint gates and the debug profile are the
+# developer's (docs/DEVELOPMENT.md, Gates).
+check() {
+    cd "$startdir"
+    export CARGO_TARGET_DIR="$srcdir/target-check" CARGO_NET_OFFLINE=true
+    export XDG_RUNTIME_DIR="$srcdir/run"
+    rm -rf -- "$XDG_RUNTIME_DIR"
+    install -dm700 "$XDG_RUNTIME_DIR"
+    HYPRNUX_REQUIRE_BUS=1 scripts/with-private-bus-test.sh
+    cargo test --frozen --release -p hyprnux-secrets-proto -p hyprnux-secrets-probe -p hyprnux-secrets
+    HYPRNUX_REQUIRE_BUS=1 scripts/with-private-bus.sh cargo test --frozen --release -p hyprnux-secrets-prompter
+    # The binary build() made, not the test build's.
+    HYPRNUX_REQUIRE_BUS=1 scripts/prompter-startup-test.sh "$srcdir/target/release/hyprnux-secrets-prompter"
+}
+
+_shape_error() {
+    printf '==> ERROR: %s\n' "$*" >&2
+    return 1
+}
+
+# _check_binary <file> <forbidden text>...: the shipped bytes are the
+# checked ones. In package(), not build() or check(): makepkg --repackage
+# skips build() and --nocheck skips check(). The binary links no library but
+# the C runtime (the window and renderer libraries are dlopen()ed, so they
+# never show up as dependencies), and holds none of the names a fixture or a
+# test uses.
+_check_binary() {
+    local file=$1 lib bad= text="$srcdir/strings.txt"
+    shift
+    [[ -x $file ]] || _shape_error "$file was not built" || return 1
+    while IFS= read -r lib; do
+        case $lib in
+            libc.so.6|libgcc_s.so.1|libm.so.6|ld-linux-x86-64.so.2) ;;
+            *) bad+=" $lib" ;;
+        esac
+    done < <(readelf -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+    [[ -z $bad ]] || _shape_error "${file##*/} links libraries that its depends do not name:$bad" || return 1
+    strings -a "$file" > "$text"
+    for lib in "$@"; do
+        if grep -qF -- "$lib" "$text"; then
+            _shape_error "${file##*/} holds the text \"$lib\", which only a test or a fixture uses" || return 1
+        fi
+    done
+    rm -f -- "$text"
+}
+
+package_hyprnux-secrets() {
+    pkgdesc="Hyprnux Secrets: view the secrets stored in your keyring"
+    depends=(
+        # The window and renderer libraries are dlopen()ed at start, so they
+        # never show up as ELF dependencies.
+        'wayland'
+        'libxkbcommon'
+        'libglvnd'
+        'vulkan-icd-loader'
+        # The app checks the Secret Service daemon's unit with the user's
+        # service manager before it trusts it.
+        'systemd'
+    )
+
+    cd "$startdir"
+    local release="$srcdir/target/release"
+    _check_binary "$release/hyprnux-secrets" FixtureStore FixtureConnector HYPRNUX_BENCH || return 1
+
+    install -Dm644 crates/manager/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm755 "$release/hyprnux-secrets" "$pkgdir/usr/bin/hyprnux-secrets"
+    # The launcher entry. Its icon is a name from the icon theme, and its
+    # catalogs are compiled into the binary: nothing else to install.
+    install -Dm644 crates/manager/data/org.hyprnux.Secrets.desktop \
+        "$pkgdir/usr/share/applications/org.hyprnux.Secrets.desktop"
+}
+
+# Not made until the hold above ends: this function stays unused while
+# hyprnux-secrets-prompter is not in pkgname.
+package_hyprnux-secrets-prompter() {
+    pkgdesc="Hyprnux secrets prompter: asks for a keyring's password"
+    depends=(
+        # The user unit, and the user service manager the prompter asks about
+        # the keyring daemon's unit.
+        'systemd'
+    )
+    # gcr 3 ships the activation file of the same bus name and a pinentry
+    # that asks it: the prompter refuses every caller but the keyring
+    # daemon, so next to gcr 3 the passphrase window of GPG and SSH would
+    # fail. pacman offers to remove gcr 3 when this package comes in.
+    conflicts=('gcr')
+
+    cd "$startdir"
+    local release="$srcdir/target/release"
+    _check_binary "$release/hyprnux-secrets-prompter" HYPRNUX_TEST_BUS_ADDRESS || return 1
+
+    install -Dm644 crates/prompter/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Not on PATH, root's, no write bit for anyone else.
+    install -Dm755 "$release/hyprnux-secrets-prompter" "$pkgdir$_helper_dir/hyprnux-secrets-prompter"
+
+    # The unit, and the vendor link that starts it with every Hyprnux session
+    # (`mask` turns it off). There is no D-Bus activation file for the bus name
+    # it owns: see the unit.
+    local units="$pkgdir/usr/lib/systemd/user"
+    install -Dm644 data/systemd/hyprnux-secrets-prompter.service "$units/hyprnux-secrets-prompter.service"
+    install -dm755 "$units/hyprnux-session.target.wants"
+    ln -s ../hyprnux-secrets-prompter.service "$units/hyprnux-session.target.wants/hyprnux-secrets-prompter.service"
+    # What the user reads when the prompter stays down: the text of the
+    # failure notice that hyprnux-configs ships the template of.
+    install -Dm644 \
+        "data/systemd/hyprnux-service-failed@hyprnux-secrets-prompter.service.service.d/10-hyprnux.conf" \
+        "$units/hyprnux-service-failed@hyprnux-secrets-prompter.service.service.d/10-hyprnux.conf"
+}
