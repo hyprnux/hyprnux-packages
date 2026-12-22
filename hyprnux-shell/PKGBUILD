@@ -1,0 +1,208 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+pkgname=hyprnux-shell
+pkgver=1.2.0
+pkgrel=3
+pkgdesc="Hyprnux desktop shell for Quickshell"
+arch=('x86_64')
+url="https://hyprnux.org"
+# First the licence of the shell and of the helpers built into it
+# (docs/licensing.md), the one hyprnux-pets' Settings page carries too (its
+# tests/run-tests.sh reads it here); then the fonts' (assets/fonts, each
+# with its OFL text) and the plural rules' (services/i18n/plurals.mjs, from
+# make-plural, its notice in the file).
+license=('GPL-3.0-or-later' 'OFL-1.1' 'Unicode-DFS-2016')
+# The launcher's, the wallpaper's and the app menu's helpers are built into
+# this package: the shell is their only user.
+depends=(
+    'quickshell>=0.3'
+    'qt6-5compat'
+    'qt6-imageformats'
+    'hyprland>=0.56'
+    'polkit'
+    'hyprnux-palette'
+    # The default wallpapers its config names, under /usr/share/backgrounds/hyprnux/;
+    # the wallpaper helper turns their calendar one with the date and the time.
+    'hyprnux-wallpapers'
+    # The bar's global app menu: the Hyprland plugin that serves apps' menus
+    # (Qt, Firefox, Chromium) and the GTK3 module that hands it GTK apps'.
+    'hyprnux-appmenu'
+    'hyprnux-gtk-appmenu'
+    'hypridle'
+    'grim'
+    'wf-recorder'            # services/Recorder.qml: the screen recorder runs /usr/bin/wf-recorder
+    'wl-clipboard'
+    'libnotify'
+    'xdg-utils'
+    'xdg-user-dirs'
+    'glib2'
+    'libpulse'
+    'pipewire-audio'
+    'sound-theme-freedesktop'
+    'brightnessctl'
+    # hyprnux-launcher-helper: clipboard history, apps launched as systemd
+    # scopes, and what keys bound by physical key print (libxkbcommon,
+    # loaded at run time, and its keyboard layouts)
+    'cliphist'
+    'systemd'
+    'iproute2'               # hyprnux-shell.service: its ExecCondition asks ss whether the compositor listens
+    'libxkbcommon'
+    'xkeyboard-config'
+    # hyprnux-launcher-helper: an app that asks for a terminal (Terminal=true)
+    # opens through it, in the terminal chosen in Settings › Default apps (its
+    # xdg-terminals.list); the shell picks no terminal itself.
+    'xdg-terminal-exec'
+    # hyprnux-wallpaper-helper: frames of HEIC dynamic wallpapers (libheif-rs 3
+    # links against libheif 1.23 or later)
+    'libheif>=1.23'
+)
+makedepends=('cargo' 'rust')
+# The Bluetooth agent's end-to-end tests: a private dbus-daemon (dbus, in base) and the BlueZ stand-in (python-dbus, GLib).
+checkdepends=('python-dbus' 'python-gobject')
+# The launcher's and the wallpaper's helpers were their own packages; pacman -U
+# offers to remove them. hyprnux-pets before 0.1.0-9 installs the pet's program
+# as hyprnux-pets-visits, which this shell no longer runs, and has no pet
+# program of its own: from this build the pet is hyprnux-pets' hyprnux-pet,
+# started by its user unit, and this shell draws none. The two move together:
+# hyprnux-pets conflicts with an older shell in turn, and hyprnux-desktop
+# wants the newer hyprnux-pets (tests/packaging/test-pets-shell-relations.sh
+# runs pacman on the three). The threshold is 0.1.0-15, not 0.1.0-9: this shell
+# asks the pet's program for a hold at every capture and lets go at once when
+# the answer says `hidden` false (hideWhileSharing off, pets off); a hyprnux-pets
+# before 0.1.0-15 does not say `hidden`, so with it every capture would wait
+# its full second. The 0.1.0-9 reason stands too (it is below 0.1.0-15).
+# Written by hand: the build number tool rewrites pkgver, pkgrel and epoch only.
+conflicts=('hyprnux-launcher-helper' 'hyprnux-wallpaper-helper' 'hyprnux-pets<0.1.0-15')
+optdepends=(
+    'pipewire-pulse: real device state in the audio menus (pactl)'
+    'hyprnux-desktop-sync: GTK, Qt and Hyprland follow the Hyprnux fonts and theme; applies the desktop styles'
+    'hyprnux-settings: the Settings… menu entries'
+    'networkmanager: network menu'
+    'upower: battery status'
+    'bluez: Bluetooth menu'
+    'power-profiles-daemon: power modes'
+    'hyprsunset: Night Light'
+    'ddcutil: brightness of external displays'
+    'tesseract: text recognition in screen captures'
+    'tesseract-data-eng: English data for text recognition'
+    'hyprglass: liquid glass'
+    'gtk3: gtk-launch fallback for apps without a usable Exec line'
+    'xorg-xrdb: X11 apps scale'
+)
+source=()
+sha256sums=()
+
+# build() and check() reach the helpers through $startdir/../$h, which the
+# package cache of hyprnux-repo release cannot read: it reads this instead.
+# hyprnux-inputs: packages/hyprnux-launcher-helper packages/hyprnux-wallpaper-helper packages/hyprnux-appmenu-helper packages/hyprnux-bluetooth-agent packages/hyprnux-vpn-helper
+_helpers=(hyprnux-launcher-helper hyprnux-wallpaper-helper hyprnux-appmenu-helper hyprnux-bluetooth-agent hyprnux-vpn-helper)
+
+# The helpers' crates, fetched here with the network: build() and check()
+# run cargo offline (`--frozen`) from them.
+prepare() {
+    local h
+    for h in "${_helpers[@]}"; do
+        (cd "$startdir/../$h" && cargo fetch --locked --target "$(rustc --print host-tuple)")
+    done
+}
+
+build() {
+    local h
+    for h in "${_helpers[@]}"; do
+        (cd "$startdir/../$h" && CARGO_TARGET_DIR="$srcdir/target-$h" cargo build --release --frozen)
+    done
+}
+
+check() {
+    local h
+    for h in "${_helpers[@]}"; do
+        # HYPRNUX_E2E_REQUIRED: the Bluetooth agent's end-to-end tests fail here, never skip, if their tools are missing.
+        (cd "$startdir/../$h" && HYPRNUX_E2E_REQUIRED=1 CARGO_TARGET_DIR="$srcdir/target-$h" cargo test --release --frozen)
+    done
+}
+
+package() {
+    local h
+    for h in "${_helpers[@]}"; do
+        install -Dm755 "$srcdir/target-$h/release/$h" "$pkgdir/usr/bin/$h"
+    done
+    # The wallpaper helper's second binary: makes and checks calendar packs.
+    install -Dm755 "$srcdir/target-hyprnux-wallpaper-helper/release/hyprnux-wallpaper-pack" "$pkgdir/usr/bin/hyprnux-wallpaper-pack"
+
+    cd "$startdir"
+
+    local shell_dir="$pkgdir/usr/share/hyprnux/shell"
+    install -Dm644 shell.qml "$shell_dir/shell.qml"
+    # The ISO's installer session (installer.files: what it loads, all of it in this package).
+    install -Dm644 installer.qml "$shell_dir/installer.qml"
+    cp -r --no-preserve=ownership,mode components modules services config assets locales hyprland dashboard.d glass.d "$shell_dir/"
+    # The files this package guarantees to the login screen (greeter-export.files):
+    # hyprnux-login takes them from here at build time and refuses any other.
+    install -Dm644 greeter-export.files "$shell_dir/greeter-export.files"
+    rm -f "$shell_dir/services/i18n/resolver.test.mjs"
+    # The tests' reference data, replayed by tests/ only: nothing at run time reads it.
+    rm -f "$shell_dir"/config/*-vectors.json
+    find "$shell_dir" -type d -exec chmod 755 {} +
+    find "$shell_dir" -type f -exec chmod 644 {} +
+
+    # Settings reads each package's pages with their catalogs next to them. No link may
+    # ship with them.
+    "$startdir/../../scripts/check-settings-links.sh" settings.d
+    install -dm755 "$pkgdir/usr/share/hyprnux/settings.d"
+    cp -r --no-preserve=ownership,mode settings.d "$pkgdir/usr/share/hyprnux/settings.d/hyprnux-shell"
+    # Pages for developers, read by a debug Settings from the checkout only, never shipped.
+    rm -r "$pkgdir/usr/share/hyprnux/settings.d/hyprnux-shell/dev"
+    find "$pkgdir/usr/share/hyprnux/settings.d/hyprnux-shell" -type d -exec chmod 755 {} +
+    find "$pkgdir/usr/share/hyprnux/settings.d/hyprnux-shell" -type f -exec chmod 644 {} +
+    install -Dm644 shortcuts.d/hyprnux-shell.json "$pkgdir/usr/share/hyprnux/shortcuts.d/hyprnux-shell.json"
+    # The pet's activation entry: the Store's activation provider reads it (the page above uses that provider).
+    install -Dm644 store/activation.d/pets.json "$pkgdir/usr/share/hyprnux/store/activation.d/pets.json"
+    # The shell's glass surfaces: GlassSync reads the copy in the shell's tree (above) for now.
+    install -Dm644 glass.d/hyprnux-shell.json "$pkgdir/usr/share/hyprnux/glass.d/hyprnux-shell.json"
+
+    # The default tier of the desktop-wide appearance cascade, read by the shell and every
+    # hyprnux-ui app (each falls back to its own copy without it): the shell's mirror of
+    # hyprnux-appearance's default.json, kept equal by `just sync-design-tokens-check`.
+    install -Dm644 config/appearance-defaults.json "$pkgdir/usr/share/hyprnux/appearance.json"
+
+    # The four shipped desktop styles (themes/*.hyprnux-theme): hyprnux-theme, the tool of
+    # hyprnux-desktop-sync that applies them, reads them in hyprnux/themes/ under each
+    # folder of $XDG_DATA_DIRS. Read-only, root's.
+    install -Dm644 -t "$pkgdir/usr/share/hyprnux/themes" themes/*.hyprnux-theme
+
+    # The shell's binds and layer rules: the Hyprnux base loads every package's drop-in from
+    # hyprland.d. The copy in hyprland/ above is for a Hyprland config without the base; the
+    # file runs once whichever copy loads first.
+    install -Dm644 hyprland/hyprnux-shell.lua "$pkgdir/usr/share/hyprnux/hyprland.d/50-hyprnux-shell.lua"
+
+    # Enabled for every Hyprnux session by the unit's own target
+    # (hyprnux-session.target, from hyprnux-configs), so switching that
+    # target needs no change here.
+    install -Dm644 hyprnux-shell.service "$pkgdir/usr/lib/systemd/user/hyprnux-shell.service"
+    # The guided tour's reset, which the unit runs (ExecStopPost=) when the shell stops: a
+    # script run as the user, outside the shell's own folder (nothing there is executable).
+    install -Dm755 libexec/hyprnux-shell-tour-reset "$pkgdir/usr/lib/hyprnux-shell/hyprnux-shell-tour-reset"
+    local target
+    target="$(sed -n 's/^WantedBy=//p' hyprnux-shell.service)"
+    install -dm755 "$pkgdir/usr/lib/systemd/user/${target}.wants"
+    ln -s ../hyprnux-shell.service "$pkgdir/usr/lib/systemd/user/${target}.wants/hyprnux-shell.service"
+
+    # The licence texts the fonts and the plural rules ask to be shipped with
+    # the package (the fonts also sit in assets/fonts, next to their files).
+    install -Dm644 assets/fonts/OFL-DMSans.txt "$pkgdir/usr/share/licenses/$pkgname/OFL-DMSans.txt"
+    install -Dm644 assets/fonts/OFL-JetBrainsMono.txt "$pkgdir/usr/share/licenses/$pkgname/OFL-JetBrainsMono.txt"
+    install -Dm644 licenses/Unicode-DFS-2016-make-plural.txt "$pkgdir/usr/share/licenses/$pkgname/Unicode-DFS-2016-make-plural.txt"
+}

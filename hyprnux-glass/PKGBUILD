@@ -1,0 +1,84 @@
+# Maintainer: Hyprnux Team
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# hyprnux-glass (SHELL-668), from this folder's hyprnux-glass/ crate: the
+# program that writes Hyprnux's hyprglass config, the login screen's glass
+# it writes, and hyprglass's Settings pages, which write what it reads.
+# The plugin is its own package, built from the hyprglass repository's
+# release tag by components/hyprnux-packages/hyprglass/PKGBUILD: a hyprglass
+# built by hand (hyprnux-desktop-no-hyprglass stands in for it) keeps all
+# of this.
+pkgname=hyprnux-glass
+pkgver=1.2.0
+pkgrel=2
+epoch=1
+pkgdesc="Writes Hyprnux's hyprglass config: the login screen's glass and the glass pages of Settings"
+arch=('x86_64')
+url="https://hyprnux.org"
+# As its Cargo.toml says: MIT or Apache-2.0, as you choose.
+license=('MIT' 'Apache-2.0')
+depends=('hyprglass')
+# hyprglass before 1.2.0 installs the Settings pages this package installs.
+conflicts=('hyprglass<1.2.0')
+makedepends=('cargo' 'rust')
+options=('!debug')
+
+# Built out of tree ($srcdir/target) against its committed Cargo.lock:
+# prepare() fetches the crates it names, with the network; every later
+# cargo run is offline (--frozen).
+prepare() {
+    cd "$startdir/hyprnux-glass"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$startdir/hyprnux-glass"
+    CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen
+    # The login screen's glass, written by the binary that ships. Here and not
+    # in check(), which --nocheck skips: the file must be the committed
+    # ../greeter-glass.lua byte for byte, or the build stops.
+    "$srcdir/target/release/hyprnux-glass" print greeter >"$srcdir/greeter-glass.lua"
+    "$srcdir/target/release/hyprnux-glass" check greeter "$startdir/greeter-glass.lua"
+}
+
+# check() runs hyprnux-glass's tests, which compare its output with the shell's files and the live
+# installer's glass (tests/cli.rs, tests/corpus.rs): the copy release builds from must hold them.
+# hyprnux-inputs: packages/hyprnux-shell/glass.d packages/hyprnux-shell/tests/glass-perf packages/hyprnux-shell/config/appearance-defaults.json packages/hyprnux-shell/config/glass-builtins.json packages/hyprnux-shell/config/glass-looks.json packages/hyprnux-shell/services/theme/SurfaceAlpha.js -- the shell's glass manifests, its frozen glass corpus, the defaults, built-in styles and looks, and the alpha code it shares
+# hyprnux-inputs: iso/archiso/full/airootfs/usr/local/lib/hyprnux-install/session/installer-glass.lua -- the live installer's glass, byte for byte
+check() {
+    # In a folder of its own: with dev-dependencies on, cargo builds
+    # hyprnux-appearance with its test support, and the binary that ships
+    # must stay the one build() made and checked.
+    cd "$startdir/hyprnux-glass"
+    CARGO_TARGET_DIR="$srcdir/target-check" cargo test --release --frozen
+}
+
+package() {
+    install -Dm755 "$srcdir/target/release/hyprnux-glass" "$pkgdir/usr/bin/hyprnux-glass"
+    # render-config (hyprnux-login) loads it on the login screen.
+    install -Dm644 "$srcdir/greeter-glass.lua" "$pkgdir/usr/share/hyprnux-glass/greeter-glass.lua"
+    # hyprglass's Settings pages (the « Hyprglass » group: general, by area,
+    # by app, styles), with their translations, where hyprglass installed
+    # them before (IND-48): Settings and the shell find them by that name.
+    # No link may ship with them.
+    "$startdir/../../scripts/check-settings-links.sh" "$startdir/settings.d"
+    local pages="$pkgdir/usr/share/hyprnux/settings.d/hyprglass"
+    local page
+    for page in hyprglass hyprglass-usage hyprglass-apps hyprglass-styles; do
+        install -Dm644 "$startdir/settings.d/$page.json" "$pages/$page.json"
+    done
+    install -Dm644 -t "$pages/locales" "$startdir"/settings.d/locales/*.json
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$startdir/../../LICENSE-MIT" "$startdir/../../LICENSE-APACHE"
+}

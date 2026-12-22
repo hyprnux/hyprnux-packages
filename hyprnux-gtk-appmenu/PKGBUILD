@@ -1,0 +1,57 @@
+# Maintainer: Hyprnux Team
+# hyprnux-key-ignore: README.md -- documentation, never installed
+
+# Built from an export of one commit (scripts/build-package.sh, or
+# hyprnux-repo release), never in a git checkout: its working tree can hold
+# uncommitted work that would ship in the package.
+_d=${startdir:-}
+while [[ -n $_d && $_d != / ]]; do
+    if [[ -e $_d/.git ]]; then
+        printf '==> ERROR: %s\n' "build from a commit: scripts/build-package.sh ${startdir##*/}" >&2
+        exit 1
+    fi
+    _d=${_d%/*}
+done
+unset _d
+
+# This folder's src/ holds the sources, and makepkg run here with the default BUILDDIR takes it as
+# $srcdir: -f builds into it, -c and -C delete it.
+# Not the same as the guard above, which only sees a .git: this one also covers
+# a makepkg run by hand in an export, such as a source archive.
+if [[ -n ${startdir:-} && ${BUILDDIR:-} -ef $startdir ]]; then
+    printf '==> ERROR: %s\n' "set BUILDDIR outside this folder (scripts/build-package.sh does)" >&2
+    exit 1
+fi
+
+# Global application menus for GTK3 apps: a GTK module that hands each window's menu bar to the
+# Hyprnux shell's global menu (com.canonical.dbusmenu, announced with org_kde_kwin_appmenu, which
+# hyprnux-appmenu serves). The session loads it through GTK_MODULES.
+pkgname=hyprnux-gtk-appmenu
+pkgver=0.1.0
+pkgrel=14
+pkgdesc="Global application menus for GTK3 apps in the Hyprnux shell"
+arch=('x86_64')
+url="https://hyprnux.org"
+# BSD-3-Clause; protocols/appmenu.xml (plasma-wayland-protocols) is MIT, its header kept.
+license=('BSD-3-Clause' 'MIT')
+depends=('gtk3' 'json-glib' 'libdbusmenu-gtk3' 'wayland')
+makedepends=('gcc' 'make' 'pkgconf' 'wayland')
+options=('!debug')
+source=()
+sha256sums=()
+
+build() {
+    make -C "$startdir" BUILD="$srcdir/build"
+}
+
+check() {
+    make -C "$startdir" BUILD="$srcdir/build" check
+}
+
+package() {
+    # GTK_MODULES=hyprnux-gtk-appmenu finds it here.
+    install -Dm755 "$srcdir/build/libhyprnux-gtk-appmenu.so" "$pkgdir/usr/lib/gtk-3.0/modules/libhyprnux-gtk-appmenu.so"
+    # The session's GTK_MODULES gets it from this Hyprland layer, never from /etc/environment.
+    install -Dm644 "$startdir/hyprland/hyprnux-gtk-appmenu.lua" "$pkgdir/usr/share/hyprnux/hyprland.d/30-hyprnux-gtk-appmenu.lua"
+    install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
